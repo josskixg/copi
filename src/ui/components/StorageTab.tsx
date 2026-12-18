@@ -1,5 +1,5 @@
 import type { JSX } from 'preact';
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { CopiAdapter } from '../../adapters/types';
 import { maskSecretValue } from '../../core/decoders';
 import type { I18nDict } from '../../core/i18n';
@@ -57,6 +57,10 @@ export function StorageTab({
   const [subTab, setSubTab] = useState<StorageSubTab>('localStorage');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ key: string; value: string; isNew: boolean } | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importReplace, setImportReplace] = useState(false);
+  const importFileRef = useRef<HTMLInputElement | null>(null);
 
   const [dbs, setDbs] = useState<IndexedDbInfo[]>([]);
   const [activeDb, setActiveDb] = useState<string | null>(null);
@@ -203,6 +207,50 @@ export function StorageTab({
     }
   };
 
+  const kvAsObject = useMemo(() => {
+    const obj: Record<string, string> = {};
+    for (const item of kvList) obj[item.key] = item.value;
+    return obj;
+  }, [kvList]);
+
+  const buildStorageJsSnippet = (area: 'localStorage' | 'sessionStorage') =>
+    `Object.entries(${JSON.stringify(kvAsObject, null, 2)}).forEach(([k,v])=>${area}.setItem(k,String(v)));`;
+
+  const handleImportKv = async () => {
+    const area = subTab === 'sessionStorage' ? 'sessionStorage' : 'localStorage';
+    const raw = importText.trim();
+    if (!raw) {
+      onNotify(`Paste ${area} JSON first.`);
+      return;
+    }
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      let map: Record<string, unknown> | null = null;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const obj = parsed as Record<string, unknown>;
+        if (obj.format === 'copi-session-bundle' && obj[area] && typeof obj[area] === 'object') {
+          map = obj[area] as Record<string, unknown>;
+        } else {
+          map = obj;
+        }
+      }
+      if (!map) throw new Error('Expected a JSON object { "key": "value" } or Copi Session Bundle.');
+      if (importReplace) {
+        await adapter.clearStorage(area, selectedTabId);
+      }
+      const entries = Object.entries(map);
+      for (const [k, v] of entries) {
+        await adapter.setStorageItem(area, k, typeof v === 'string' ? v : JSON.stringify(v), selectedTabId);
+      }
+      setImportOpen(false);
+      setImportText('');
+      await onRefresh();
+      onNotify(`Imported ${entries.length} key(s) into ${area}.`);
+    } catch (err) {
+      onNotify(`Import failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
   const activeCacheBucket = cachesList.find((c) => c.name === activeCache) ?? cachesList[0] ?? null;
   const activeRecord = filteredRecords[selectedRecordIdx] ?? filteredRecords[0] ?? null;
 
@@ -255,9 +303,43 @@ export function StorageTab({
           </select>
         )}
 
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: '5px' }}>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
           {(subTab === 'localStorage' || subTab === 'sessionStorage') && (
             <>
+              <button
+                type="button"
+                class="copi-btn sm"
+                disabled={kvList.length === 0}
+                onClick={() => onCopy(JSON.stringify(kvAsObject, null, 2), `Copied all ${kvList.length} ${subTab} item(s) as JSON`)}
+              >
+                <CopyIcon /> Copy All
+              </button>
+              <button
+                type="button"
+                class="copi-btn sm"
+                disabled={kvList.length === 0}
+                onClick={() => onCopy(buildStorageJsSnippet(subTab), `Copied ${subTab} JS restore snippet`)}
+              >
+                JS
+              </button>
+              <button
+                type="button"
+                class="copi-btn sm"
+                disabled={kvList.length === 0}
+                onClick={() => {
+                  downloadTextFile(`copi-${subTab}.json`, JSON.stringify(kvAsObject, null, 2), 'application/json');
+                  onNotify(`Downloaded ${kvList.length} ${subTab} item(s).`);
+                }}
+              >
+                .json
+              </button>
+              <button
+                type="button"
+                class={`copi-btn sm ${importOpen ? 'primary' : ''}`}
+                onClick={() => setImportOpen((v) => !v)}
+              >
+                Import
+              </button>
               <button
                 type="button"
                 class="copi-btn primary sm"
@@ -283,6 +365,45 @@ export function StorageTab({
           </button>
         </div>
       </div>
+
+      {(subTab === 'localStorage' || subTab === 'sessionStorage') && importOpen && (
+        <div class="copi-card" style={{ margin: '10px 14px 0', flexShrink: 0 }}>
+          <div class="copi-card-title">
+            <span>Import JSON into {subTab}</span>
+            <div style={{ display: 'flex', gap: '6px' }}>
+              <input
+                ref={importFileRef}
+                type="file"
+                accept=".json,.txt"
+                style={{ display: 'none' }}
+                onChange={async (e) => {
+                  const input = e.target as HTMLInputElement;
+                  const file = input.files?.[0];
+                  input.value = '';
+                  if (!file) return;
+                  setImportText(await file.text());
+                }}
+              />
+              <button type="button" class="copi-btn sm" onClick={() => importFileRef.current?.click()}>Load File</button>
+              <button type="button" class="copi-btn sm" onClick={() => setImportOpen(false)}>{dict.cancel}</button>
+            </div>
+          </div>
+          <textarea
+            class="copi-textarea"
+            style={{ minHeight: '92px', marginBottom: '8px' }}
+            placeholder='{"theme":"dark","token":"..."} or Copi Session Bundle JSON'
+            value={importText}
+            onInput={(e) => setImportText((e.target as HTMLTextAreaElement).value)}
+          />
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <label class="copi-check">
+              <input type="checkbox" checked={importReplace} onChange={(e) => setImportReplace((e.target as HTMLInputElement).checked)} />
+              {dict.replaceExisting}
+            </label>
+            <button type="button" class="copi-btn primary sm" onClick={handleImportKv}>{dict.importNow}</button>
+          </div>
+        </div>
+      )}
 
       {(subTab === 'localStorage' || subTab === 'sessionStorage') && (
         <div class="copi-quota-strip">
@@ -632,12 +753,35 @@ export function StorageTab({
           <div class="copi-detail-pane">
             {activeCacheBucket ? (
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', marginBottom: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
                   <b style={{ fontFamily: 'var(--md-mono)' }}>{activeCacheBucket.name}</b>
                   <button
                     type="button"
-                    class="copi-btn danger sm"
+                    class="copi-btn sm"
                     style={{ marginLeft: 'auto' }}
+                    disabled={activeCacheBucket.entries.length === 0}
+                    onClick={() => onCopy(activeCacheBucket.entries.map((e) => e.url).join('\n'), `Copied ${activeCacheBucket.entries.length} cache URL(s)`)}
+                  >
+                    <CopyIcon /> URLs
+                  </button>
+                  <button
+                    type="button"
+                    class="copi-btn sm"
+                    disabled={activeCacheBucket.entries.length === 0}
+                    onClick={() => {
+                      downloadTextFile(
+                        `copi-cache-${activeCacheBucket.name}.json`,
+                        JSON.stringify(activeCacheBucket, null, 2),
+                        'application/json',
+                      );
+                      onNotify(`Exported cache bucket "${activeCacheBucket.name}".`);
+                    }}
+                  >
+                    .json
+                  </button>
+                  <button
+                    type="button"
+                    class="copi-btn danger sm"
                     onClick={async () => {
                       await adapter.deleteCacheBucket(activeCacheBucket.name, selectedTabId);
                       await loadIdbAndCache();

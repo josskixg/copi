@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { CopiAdapter } from '../adapters/types';
 import { sharedConsoleHook } from '../core/console-hook';
 import { scanForTokens } from '../core/decoders';
-import { exportCookieHeader, exportCurlSnippet } from '../core/formats';
+import { exportCookieHeader, exportCurlSnippet, exportEditThisCookieJson, exportSessionBundle } from '../core/formats';
 import { getDict } from '../core/i18n';
 import { sharedNetworkHook } from '../core/network';
 import { parseSettingsBackup, runSnippetCode, togglePageUnlocker, unregisterAllServiceWorkers } from '../core/page-utils';
@@ -791,6 +791,42 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
       { id: 'act-autorefresh', group: 'Action', label: autoRefresh ? 'Disable Auto-Refresh (2s)' : 'Enable Auto-Refresh (2s)', run: () => toggleAutoRefresh() },
       { id: 'act-mask', group: 'View', label: maskSecrets ? 'Unmask Secrets (show raw values)' : 'Mask Secrets (safe screenshot mode)', run: () => toggleMaskSecrets() },
       { id: 'act-copy-hdr', group: 'Export', label: 'Copy Cookie: header', run: () => handleCopy(exportCookieHeader(cookies), 'Cookie header copied') },
+      { id: 'act-copy-ck-json', group: 'Export', label: `Copy All Cookies JSON (${cookies.length})`, run: () => handleCopy(exportEditThisCookieJson(cookies), `Copied ${cookies.length} cookie(s) JSON`) },
+      {
+        id: 'act-copy-ls',
+        group: 'Export',
+        label: `Copy All localStorage JSON (${localEntries.length})`,
+        run: () => {
+          const obj: Record<string, string> = {};
+          for (const e of localEntries) obj[e.key] = e.value;
+          handleCopy(JSON.stringify(obj, null, 2), `Copied ${localEntries.length} localStorage key(s)`);
+        },
+      },
+      {
+        id: 'act-copy-ss',
+        group: 'Export',
+        label: `Copy All sessionStorage JSON (${sessionEntries.length})`,
+        run: () => {
+          const obj: Record<string, string> = {};
+          for (const e of sessionEntries) obj[e.key] = e.value;
+          handleCopy(JSON.stringify(obj, null, 2), `Copied ${sessionEntries.length} sessionStorage key(s)`);
+        },
+      },
+      {
+        id: 'act-copy-bundle',
+        group: 'Export',
+        label: 'Copy Full Origin Bundle (Cookies + Storage)',
+        run: () => {
+          const localStorage: Record<string, string> = {};
+          for (const e of localEntries) localStorage[e.key] = e.value;
+          const sessionStorage: Record<string, string> = {};
+          for (const e of sessionEntries) sessionStorage[e.key] = e.value;
+          handleCopy(
+            exportSessionBundle({ origin: ctx.origin, domain: ctx.domain, cookies, localStorage, sessionStorage }),
+            'Full origin bundle copied',
+          );
+        },
+      },
       { id: 'act-copy-curl', group: 'Export', label: 'Copy cURL snippet', run: () => handleCopy(exportCurlSnippet(cookies, ctx.url), 'cURL copied') },
       { id: 'act-theme', group: 'View', label: `Switch to ${theme === 'dark' ? 'Light' : 'Dark'} theme`, run: () => toggleTheme() },
       { id: 'act-lang', group: 'View', label: `Switch language to ${locale === 'en' ? 'Bahasa Indonesia' : 'English'}`, run: () => toggleLocale() },
@@ -836,7 +872,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
       });
     }
     return list;
-  }, [tabDefs, cookies, ctx, theme, locale, maskSecrets, autoRefresh, flowBaseline, displayMode, adapter.capabilities.canHookPage]);
+  }, [tabDefs, cookies, localEntries, sessionEntries, ctx, theme, locale, maskSecrets, autoRefresh, flowBaseline, displayMode, adapter.capabilities.canHookPage]);
 
   const panelClasses = [
     'copi-panel',

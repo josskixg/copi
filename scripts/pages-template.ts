@@ -25,8 +25,8 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Copi (Cookie Pookie) v${version} — Universal Cookie, Storage &amp; DevTools</title>
-  <meta name="description" content="Inspeksi cookie HttpOnly lintas domain, storage, IndexedDB, live watcher, JWT workbench, session vault AES-256-GCM, HAR/cURL replay, dan diagnostic report dalam satu codebase." />
+  <title>Copi (Cookie Pookie) v${version}: Universal Cookie, Storage &amp; DevTools</title>
+  <meta name="description" content="Inspeksi cookie HttpOnly lintas domain, Copy All localStorage/sessionStorage/cookies, IndexedDB, live watcher, JWT workbench, session vault AES-256-GCM, HAR/cURL replay, dan diagnostic report dalam satu codebase." />
   <link rel="icon" href="./favicon.ico" sizes="48x48" />
   <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   <link rel="icon" href="./favicon-32.png" sizes="32x32" type="image/png" />
@@ -35,20 +35,20 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
   <meta name="theme-color" content="#141311" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
     :root {
       --bg: #141311;
       --bg-elev: #1c1a17;
-      --bg-panel: #23201c;
+      --bg-panel: #24211d;
       --bg-code: #0e0d0b;
       --ink: #eee7df;
-      --ink-muted: #b6aba0;
-      --ink-soft: #8f8478;
-      --line: #3c362f;
-      --line-strong: #574e44;
+      --ink-muted: #b9aea2;
+      --ink-soft: #968b7f;
+      --line: #3d3730;
+      --line-strong: #5a5046;
       --primary: #ffb96e;
-      --primary-hover: #ffca90;
+      --primary-hover: #ffcb94;
       --on-primary: #3b1e00;
       --primary-soft: rgba(255, 185, 110, 0.14);
       --rose: #f472b6;
@@ -59,22 +59,23 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       --sky-soft: rgba(148, 204, 248, 0.14);
       --red: #ffb4ab;
       --red-soft: rgba(255, 180, 171, 0.14);
-      --shadow: 0 22px 60px rgba(0, 0, 0, 0.42), 0 4px 16px rgba(0, 0, 0, 0.25);
-      --font-sans: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --shadow: 0 24px 64px rgba(0, 0, 0, 0.44), 0 6px 18px rgba(0, 0, 0, 0.28);
+      --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+      --font-sans: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
       --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", SFMono-Regular, Menlo, Consolas, monospace;
       color-scheme: dark;
     }
 
     html[data-theme="light"] {
       --bg: #fff8f3;
-      --bg-elev: #f7efe8;
-      --bg-panel: #efe5dc;
-      --bg-code: #1c1916;
+      --bg-elev: #f6ede6;
+      --bg-panel: #ede2d8;
+      --bg-code: #1b1815;
       --ink: #1f1b16;
-      --ink-muted: #554a3e;
-      --ink-soft: #75685b;
-      --line: #d8c8b8;
-      --line-strong: #baa692;
+      --ink-muted: #54493d;
+      --ink-soft: #6e6154;
+      --line: #d6c5b4;
+      --line-strong: #b6a18c;
       --primary: #8b5000;
       --primary-hover: #a86200;
       --on-primary: #ffffff;
@@ -87,13 +88,12 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       --sky-soft: rgba(21, 92, 141, 0.1);
       --red: #b3261e;
       --red-soft: rgba(179, 38, 30, 0.1);
-      --shadow: 0 18px 46px rgba(59, 30, 0, 0.12), 0 4px 12px rgba(59, 30, 0, 0.06);
+      --shadow: 0 18px 44px rgba(59, 30, 0, 0.12), 0 4px 12px rgba(59, 30, 0, 0.06);
       color-scheme: light;
     }
 
     *, *::before, *::after { box-sizing: border-box; }
     html { scroll-behavior: smooth; }
-
     ::selection { background: var(--primary-soft); color: var(--primary); }
     :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 6px; }
 
@@ -108,7 +108,6 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       overflow-x: clip;
     }
 
-    /* Custom scrollbars */
     ::-webkit-scrollbar { width: 10px; height: 10px; }
     ::-webkit-scrollbar-track { background: var(--bg); }
     ::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 999px; border: 2px solid var(--bg); }
@@ -116,38 +115,38 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
     a { color: var(--primary); text-underline-offset: 3px; }
     code {
       font-family: var(--font-mono);
-      font-size: 0.87em;
+      font-size: 0.86em;
       background: var(--bg-panel);
       border: 1px solid var(--line);
-      padding: 1px 5px;
+      padding: 1px 6px;
       border-radius: 5px;
       overflow-wrap: anywhere;
     }
 
-    .hero > div { min-width: 0; }
     .container {
       width: min(1160px, calc(100% - 40px));
       margin-inline: auto;
     }
+    .hero > div { min-width: 0; }
 
     /* Topbar */
     .topbar {
       position: sticky;
       top: 0;
       z-index: 50;
-      background: rgba(20, 19, 17, 0.88);
+      background: rgba(20, 19, 17, 0.9);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--line);
     }
     html[data-theme="light"] .topbar {
-      background: rgba(255, 248, 243, 0.9);
+      background: rgba(255, 248, 243, 0.92);
     }
     .topbar-inner {
       display: flex;
       align-items: center;
       gap: 20px;
-      height: 62px;
+      height: 64px;
     }
     .brand {
       display: inline-flex;
@@ -155,19 +154,20 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       gap: 10px;
       color: var(--ink);
       text-decoration: none;
+      font-family: var(--font-display);
       font-weight: 800;
-      font-size: 19px;
-      letter-spacing: -0.03em;
+      font-size: 21px;
+      letter-spacing: -0.025em;
       flex-shrink: 0;
     }
     .brand img { width: 28px; height: 28px; display: block; }
     .brand-ver {
       font-family: var(--font-mono);
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 600;
       color: var(--primary);
       background: var(--primary-soft);
-      padding: 2px 8px;
+      padding: 2px 9px;
       border-radius: 999px;
       letter-spacing: 0;
     }
@@ -180,9 +180,9 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
     .nav a {
       color: var(--ink-muted);
       text-decoration: none;
-      font-size: 13.5px;
+      font-size: 14px;
       font-weight: 500;
-      padding: 6px 11px;
+      padding: 6px 12px;
       border-radius: 999px;
       transition: color 140ms ease, background-color 140ms ease;
     }
@@ -197,14 +197,14 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       align-items: center;
       justify-content: center;
       gap: 7px;
-      min-height: 40px;
-      padding: 0 18px;
+      min-height: 42px;
+      padding: 0 20px;
       border-radius: 999px;
       border: 1px solid var(--line-strong);
       background: var(--bg-elev);
       color: var(--ink);
       font-family: inherit;
-      font-size: 13.5px;
+      font-size: 14px;
       font-weight: 600;
       text-decoration: none;
       cursor: pointer;
@@ -224,13 +224,13 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
     @media (hover: hover) {
       .btn.primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
     }
-    .btn.sm { min-height: 34px; padding: 0 13px; font-size: 12.5px; }
+    .btn.sm { min-height: 36px; padding: 0 14px; font-size: 13px; }
     .icon-btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 36px;
-      height: 36px;
+      width: 38px;
+      height: 38px;
       border-radius: 999px;
       border: 1px solid var(--line);
       background: transparent;
@@ -246,15 +246,16 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
     .hero {
       padding: 58px 0 64px;
       display: grid;
-      grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.15fr);
-      gap: 44px;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+      gap: 48px;
       align-items: center;
     }
     .hero-title {
       margin: 0 0 18px;
-      font-size: clamp(2.3rem, 4.6vw, 3.6rem);
-      line-height: 1.06;
-      letter-spacing: -0.035em;
+      font-family: var(--font-display);
+      font-size: clamp(2.4rem, 4.8vw, 3.7rem);
+      line-height: 1.05;
+      letter-spacing: -0.03em;
       font-weight: 800;
       text-wrap: balance;
     }
@@ -277,7 +278,7 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       gap: 8px 18px;
       padding-top: 18px;
       border-top: 1px solid var(--line);
-      font-size: 12.5px;
+      font-size: 13px;
       color: var(--ink-soft);
       font-variant-numeric: tabular-nums;
     }
@@ -287,7 +288,7 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
     .workbench {
       background: #171513;
       color: #eee7df;
-      border: 1px solid #443d35;
+      border: 1px solid #474038;
       border-radius: 22px;
       box-shadow: var(--shadow);
       overflow: hidden;
@@ -298,22 +299,23 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       align-items: center;
       gap: 8px;
       padding: 10px 14px;
-      background: #1f1c19;
+      background: #201d19;
       border-bottom: 1px solid #3a342d;
     }
     .wb-brand {
       display: inline-flex;
       align-items: center;
       gap: 8px;
+      font-family: var(--font-display);
       font-weight: 700;
-      font-size: 14px;
+      font-size: 15px;
     }
     .wb-brand img { width: 18px; height: 18px; }
     .wb-mode {
       font-family: var(--font-mono);
-      font-size: 10px;
+      font-size: 11px;
       font-weight: 600;
-      padding: 2px 7px;
+      padding: 2px 8px;
       border-radius: 999px;
       background: rgba(166, 212, 150, 0.16);
       color: #b7e2a8;
@@ -323,14 +325,14 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      height: 26px;
-      padding: 0 10px;
+      height: 28px;
+      padding: 0 11px;
       border-radius: 999px;
-      border: 1px solid #4f463d;
-      background: #282420;
-      color: #d6cbc0;
+      border: 1px solid #544b42;
+      background: #2a2622;
+      color: #ded3c7;
       font-family: inherit;
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 600;
       cursor: pointer;
     }
@@ -343,7 +345,7 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       display: flex;
       gap: 2px;
       padding: 0 10px;
-      background: #1f1c19;
+      background: #201d19;
       border-bottom: 1px solid #3a342d;
       overflow-x: auto;
       scrollbar-width: none;
@@ -352,9 +354,9 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
     .wb-tab {
       border: none;
       background: transparent;
-      color: #a99d90;
+      color: #b0a395;
       font-family: inherit;
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 600;
       padding: 9px 10px;
       border-bottom: 2px solid transparent;
@@ -368,8 +370,8 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       border-bottom-color: #ffb96e;
     }
     .wb-body {
-      padding: 14px;
-      min-height: 292px;
+      padding: 16px;
+      min-height: 298px;
       display: flex;
       flex-direction: column;
       gap: 10px;
@@ -379,92 +381,89 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       align-items: baseline;
       justify-content: space-between;
       gap: 10px;
-      padding: 9px 11px;
-      background: #201d1a;
-      border: 1px solid #363029;
+      padding: 10px 12px;
+      background: #211e1b;
+      border: 1px solid #3a332c;
       border-radius: 10px;
     }
-    .wb-name { font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: #f6efe7; }
+    .wb-name { font-family: var(--font-mono); font-size: 12.5px; font-weight: 600; color: #f6efe7; }
     .wb-val {
       font-family: var(--font-mono);
-      font-size: 11.5px;
-      color: #b7aca0;
+      font-size: 12px;
+      color: #c2b6a9;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
       margin-top: 2px;
     }
-    .wb-tags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
+    .wb-meta { font-size: 12px; color: #a5988a; white-space: nowrap; }
+    .wb-tags { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
     .tag {
       font-family: var(--font-mono);
-      font-size: 10px;
+      font-size: 11px;
       font-weight: 600;
-      padding: 1px 6px;
+      padding: 2px 7px;
       border-radius: 6px;
-      background: #2e2924;
-      color: #d6cbc0;
+      background: #2f2a25;
+      color: #dbd0c4;
     }
     .tag.amber { background: rgba(255, 185, 110, 0.16); color: #ffb96e; }
     .tag.green { background: rgba(166, 212, 150, 0.16); color: #b7e2a8; }
     .tag.sky { background: rgba(148, 204, 248, 0.16); color: #a7d5fa; }
     .tag.rose { background: rgba(244, 114, 182, 0.16); color: #f797c8; }
-    .tag.red { background: rgba(255, 180, 171, 0.18); color: #ffb4ab; }
     .wb-pre {
       margin: 0;
-      padding: 11px 12px;
+      padding: 12px 13px;
       border-radius: 10px;
       background: #0e0d0b;
-      border: 1px solid #332d27;
+      border: 1px solid #342e28;
       font-family: var(--font-mono);
-      font-size: 11.5px;
+      font-size: 12px;
       line-height: 1.55;
-      color: #dfd6cc;
+      color: #e4dbd1;
       overflow-x: auto;
       white-space: pre;
     }
-    .wb-note {
-      font-size: 12px;
-      color: #a99d90;
-      margin: 0;
-    }
+    .wb-note { font-size: 12.5px; color: #b4a799; margin: 0; }
 
-    /* Section scaffold */
+    /* Sections */
     section { padding: 68px 0; border-top: 1px solid var(--line); }
-    .sec-head { max-width: 68ch; margin-bottom: 36px; }
+    .sec-head { max-width: 68ch; margin-bottom: 34px; }
     .sec-title {
       margin: 0 0 10px;
-      font-size: clamp(1.65rem, 3vw, 2.25rem);
-      line-height: 1.15;
+      font-family: var(--font-display);
+      font-size: clamp(1.75rem, 3.2vw, 2.35rem);
+      line-height: 1.14;
       letter-spacing: -0.025em;
       font-weight: 800;
       text-wrap: balance;
     }
     .sec-desc { margin: 0; color: var(--ink-muted); font-size: 15.5px; }
 
-    /* Runtime comparison table */
+    /* Runtime comparison table (inset padding avoids cramped-padding) */
     .table-wrap {
       overflow-x: auto;
       border: 1px solid var(--line);
-      border-radius: 16px;
+      border-radius: 18px;
       background: var(--bg-elev);
+      padding: 10px 14px;
     }
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 13.5px;
+      font-size: 14px;
       text-align: left;
     }
     th, td {
-      padding: 13px 16px;
+      padding: 13px 14px;
       border-bottom: 1px solid var(--line);
       vertical-align: top;
     }
     tr:last-child td { border-bottom: none; }
     th {
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 700;
       color: var(--ink-muted);
-      background: var(--bg-panel);
       white-space: nowrap;
     }
     td b { color: var(--ink); }
@@ -472,7 +471,7 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
     .partial { color: var(--primary); font-weight: 600; }
     .no { color: var(--ink-soft); }
 
-    /* Editorial deep-dive module rows (alternating split, no uniform card grid) */
+    /* Editorial deep-dive module rows */
     .module-list { display: flex; flex-direction: column; }
     .module-row {
       display: grid;
@@ -488,13 +487,10 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
     .module-copy, .module-art { min-width: 0; max-width: 100%; }
     .module-name {
       margin: 0 0 8px;
-      font-size: 24px;
+      font-family: var(--font-display);
+      font-size: 25px;
       font-weight: 700;
       letter-spacing: -0.02em;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
     }
     .module-summary {
       margin: 0 0 16px;
@@ -506,10 +502,10 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       margin: 0;
       padding-left: 18px;
       color: var(--ink);
-      font-size: 14px;
+      font-size: 14.5px;
       display: flex;
       flex-direction: column;
-      gap: 7px;
+      gap: 8px;
     }
     .feature-ul li::marker { color: var(--primary); }
     .feature-ul span { color: var(--ink-muted); }
@@ -527,25 +523,25 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 8px 13px;
+      padding: 9px 14px;
       background: rgba(255, 255, 255, 0.04);
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
       font-family: var(--font-mono);
-      font-size: 11px;
-      color: #b7aca0;
+      font-size: 12px;
+      color: #c2b6a8;
     }
     .code-pane pre {
       margin: 0;
-      padding: 14px;
+      padding: 14px 16px;
       font-family: var(--font-mono);
-      font-size: 12px;
-      line-height: 1.6;
+      font-size: 12.5px;
+      line-height: 1.62;
       overflow-x: auto;
       white-space: pre;
     }
     .k { color: #ffb96e; }
     .s { color: #a6d496; }
-    .c { color: #8c8175; }
+    .c { color: #9c9184; }
     .p { color: #f472b6; }
     .b { color: #94ccf8; }
 
@@ -554,13 +550,13 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 28px;
-      padding: 28px 0 0;
+      padding: 30px 0 0;
       margin-top: 20px;
       border-top: 1px solid var(--line);
     }
     .global-item { min-width: 0; }
-    .global-item h3 { margin: 0 0 6px; font-size: 15.5px; font-weight: 700; }
-    .global-item p { margin: 0; font-size: 13.5px; color: var(--ink-muted); }
+    .global-item h3 { margin: 0 0 6px; font-family: var(--font-display); font-size: 17px; font-weight: 700; }
+    .global-item p { margin: 0; font-size: 14px; color: var(--ink-muted); }
 
     /* Bookmarklet Generator */
     .gen-grid {
@@ -575,18 +571,18 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       padding: 22px;
       min-width: 0;
     }
-    .gen-box h3 { margin: 0 0 6px; font-size: 17px; font-weight: 700; }
-    .gen-box p { margin: 0 0 14px; font-size: 13.5px; color: var(--ink-muted); }
+    .gen-box h3 { margin: 0 0 6px; font-family: var(--font-display); font-size: 19px; font-weight: 700; }
+    .gen-box p { margin: 0 0 14px; font-size: 14px; color: var(--ink-muted); }
     .pill-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
     .metric-pill {
       font-family: var(--font-mono);
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 500;
       font-variant-numeric: tabular-nums;
       color: var(--primary);
       background: var(--primary-soft);
       border: 1px solid var(--line);
-      padding: 4px 11px;
+      padding: 5px 12px;
       border-radius: 999px;
     }
     input[type="text"], textarea {
@@ -597,7 +593,7 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       border-radius: 10px;
       padding: 10px 12px;
       font-family: var(--font-mono);
-      font-size: 12px;
+      font-size: 12.5px;
       caret-color: var(--primary);
     }
     textarea { min-height: 98px; margin-top: 10px; resize: vertical; line-height: 1.5; }
@@ -607,7 +603,7 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
     .install-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 24px;
+      gap: 28px;
     }
     .install-block {
       border-top: 2px solid var(--line-strong);
@@ -615,7 +611,7 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       min-width: 0;
     }
     .install-block.highlight { border-top-color: var(--primary); }
-    .install-block h3 { margin: 0 0 8px; font-size: 17.5px; font-weight: 700; }
+    .install-block h3 { margin: 0 0 8px; font-family: var(--font-display); font-size: 19px; font-weight: 700; }
     .install-block ol {
       margin: 0 0 14px;
       padding-left: 19px;
@@ -633,14 +629,14 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       background: var(--bg-elev);
       border: 1px solid var(--line);
       border-radius: 10px;
-      padding: 7px 7px 7px 11px;
+      padding: 8px 8px 8px 12px;
       margin-bottom: 8px;
       min-width: 0;
       max-width: 100%;
     }
     .url-bar span {
       font-family: var(--font-mono);
-      font-size: 11.5px;
+      font-size: 12px;
       color: var(--ink-muted);
       overflow: hidden;
       text-overflow: ellipsis;
@@ -653,7 +649,7 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       border-top: 1px solid var(--line);
       padding: 30px 0 42px;
       color: var(--ink-soft);
-      font-size: 13px;
+      font-size: 13.5px;
     }
     .footer-inner {
       display: flex;
@@ -676,7 +672,7 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
     @media (max-width: 560px) {
       .container { width: calc(100% - 28px); }
       .topbar-inner { gap: 10px; }
-      .top-actions .btn { min-height: 34px; padding: 0 12px; font-size: 12px; }
+      .top-actions .btn { min-height: 36px; padding: 0 12px; font-size: 12.5px; }
       section { padding: 50px 0; }
       .module-row { padding: 30px 0; }
     }
@@ -698,7 +694,7 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       </nav>
       <div class="top-actions">
         <button id="themeBtn" class="icon-btn" type="button" aria-label="Ganti tema terang atau gelap" title="Ganti tema">
-          <svg id="themeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="4"></circle>
             <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path>
           </svg>
@@ -712,9 +708,9 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
     <div class="container">
       <div class="hero">
         <div>
-          <h1 class="hero-title">Copi — Cookie, Storage &amp; Session DevTools yang beneran lengkap.</h1>
+          <h1 class="hero-title">Cookie, Storage &amp; Session DevTools tanpa kompromi.</h1>
           <p class="hero-lead">
-            Satu codebase untuk <b>Extension MV3</b> (Chrome &amp; Firefox), <b>Userscript Via Browser</b>, <b>Tampermonkey</b>, dan <b>Bookmarklet</b>. Inspeksi cookie <code>HttpOnly</code> lintas domain, lacak perubahan storage lengkap dengan stack trace, tamper JWT lokal, sampai replay cURL dan export <code>.har</code>.
+            Satu codebase untuk <b>Extension MV3</b> (Chrome &amp; Firefox), <b>Userscript Via Browser</b>, <b>Tampermonkey</b>, dan <b>Bookmarklet</b>. Salin semua cookie, <code>localStorage</code>, dan <code>sessionStorage</code> dalam satu klik, lacak perubahan lengkap dengan stack trace, tamper JWT lokal, sampai replay cURL dan export <code>.har</code>.
           </p>
           <div class="hero-cta">
             <a class="btn primary" href="${releasesLatestUrl}">Unduh Rilis v${version}</a>
@@ -723,10 +719,10 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
           </div>
           <div class="hero-specs">
             <span><b>${fmtKb(gzipBytes)}</b> gzip bundle</span>
-            <span><b>8</b> tab kerja aktif</span>
+            <span><b>8</b> tab kerja</span>
             <span><b>10</b> format export</span>
             <span><b>AES-256-GCM</b> vault lokal</span>
-            <span><b>0</b> dependency luar selain Preact</span>
+            <span><b>Copy All</b> 1 klik</span>
           </div>
         </div>
 
@@ -760,7 +756,7 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       <div class="container">
         <div class="sec-head">
           <h2 class="sec-title">Satu codebase, empat mode runtime otomatis</h2>
-          <p class="sec-desc">Copi mendeteksi lingkungan saat dijalankan lalu menyalakan adapter yang sesuai—dari akses penuh <code>chrome.cookies</code> di extension sampai mode ringan <code>@grant none</code> di Via Browser Android.</p>
+          <p class="sec-desc">Copi mendeteksi lingkungan saat dijalankan lalu menyalakan adapter yang sesuai: dari akses penuh <code>chrome.cookies</code> di extension hingga mode ringan <code>@grant none</code> di Via Browser Android.</p>
         </div>
 
         <div class="table-wrap">
@@ -790,11 +786,11 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
                 <td class="no">Tab aktif saja</td>
               </tr>
               <tr>
-                <td><b>Live Watcher, Network, WS &amp; Console Hook</b></td>
-                <td class="yes">Ya (via In-Page Overlay)</td>
+                <td><b>Copy All JSON / Import cepat</b></td>
+                <td class="yes">Ya (Cookies, Storage, Cache)</td>
                 <td class="yes">Ya</td>
-                <td class="yes">Ya (<code>@grant none</code>)</td>
-                <td class="yes">Ya (bisa kena CSP)</td>
+                <td class="yes">Ya</td>
+                <td class="yes">Ya</td>
               </tr>
               <tr>
                 <td><b>Tahan strict CSP situs</b></td>
@@ -807,8 +803,8 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
                 <td><b>Kontrol sentuh mobile &amp; bottom-sheet</b></td>
                 <td class="yes">Kiwi / Mises / Firefox</td>
                 <td class="yes">Ya</td>
-                <td class="yes">Resize 28–96 vh + tap 3 jari</td>
-                <td class="yes">Resize 28–96 vh</td>
+                <td class="yes">Resize 28-96 vh + tap 3 jari</td>
+                <td class="yes">Resize 28-96 vh</td>
               </tr>
               <tr>
                 <td><b>Ukuran artefak build v${version}</b></td>
@@ -826,28 +822,28 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
     <section id="modules">
       <div class="container">
         <div class="sec-head">
-          <h2 class="sec-title">Penjelasan mendalam tiap bagian Extension</h2>
-          <p class="sec-desc">Semua 8 tab berada di dalam Shadow DOM terisolasi sehingga CSS halaman target tidak pernah merusak panel Copi, dan sebaliknya.</p>
+          <h2 class="sec-title">Bedah lengkap 8 bagian Extension</h2>
+          <p class="sec-desc">Seluruh panel hidup di dalam Shadow DOM terisolasi sehingga CSS halaman target tidak pernah merusak tampilan Copi, begitu juga sebaliknya.</p>
         </div>
 
         <div class="module-list">
           <article class="module-row">
             <div class="module-copy">
-              <h3 class="module-name">Cookies &amp; Security Audit <span class="tag amber">Tab 1</span></h3>
-              <p class="module-summary">Manajer cookie lintas domain dengan proteksi anti-salah hapus dan pemindai konfigurasi keamanan otomatis.</p>
+              <h3 class="module-name">Cookies &amp; Security Audit</h3>
+              <p class="module-summary">Manajer cookie lintas domain dengan aksi Copy All, Quick Import langsung di toolbar, proteksi domain, dan audit keamanan otomatis.</p>
               <ul class="feature-ul">
-                <li><b>Filter lengkap</b> <span>— All, <code>HttpOnly</code>, <code>Secure</code>, <code>JWT</code>, <code>&lt;24h</code> (segera kedaluwarsa), <code>Frozen</code>, dan <code>Audit</code>.</span></li>
-                <li><b>Bulk actions cepat</b> <span>— perpanjang expiry <code>+30d</code>, set <code>+Secure</code>, ubah <code>SameSite</code> (<code>Lax</code>/<code>Strict</code>/<code>None+Secure</code>), copy header, atau hapus masal.</span></li>
-                <li><b>Audit skor 0–100 &amp; header 4 KB</b> <span>— menandai <code>SameSite=None</code> tanpa <code>Secure</code>, cookie auth tanpa <code>HttpOnly</code>, JWT <code>alg:none</code>, dan nama duplikat per domain.</span></li>
-                <li><b><code>[Auto-Backup]</code> otomatis</b> <span>— sebelum Clear Cookies, Clear Unprotected, atau Hard Reset, Copi menyimpan 3 snapshot terakhir di Vault plus Undo toast.</span></li>
+                <li><b>Copy All, Download &amp; Quick Import</b> <span>langsung dari toolbar Cookies (JSON EditThisCookie, Netscape <code>cookies.txt</code>, <code>Cookie:</code> header, atau cURL) tanpa perlu pindah ke Vault.</span></li>
+                <li><b>Filter lengkap</b>: <span>All, <code>HttpOnly</code>, <code>Secure</code>, <code>JWT</code>, <code>&lt;24h</code> (segera kedaluwarsa), <code>Frozen</code>, dan <code>Audit</code>.</span></li>
+                <li><b>Bulk actions cepat</b>: <span>perpanjang expiry <code>+30d</code>, set <code>+Secure</code>, ubah <code>SameSite</code> (<code>Lax</code>/<code>Strict</code>/<code>None+Secure</code>), copy header, atau hapus masal.</span></li>
+                <li><b>Audit skor 0-100 &amp; <code>[Auto-Backup]</code></b>: <span>menandai kelemahan flag, batas header 4 KB, duplikat per domain, dan otomatis menyimpan 3 snapshot terakhir di Vault sebelum Clear.</span></li>
               </ul>
             </div>
             <div class="module-art">
               <div class="code-pane">
                 <div class="code-pane-head"><span>cookie-audit.report</span><span>score 68/100</span></div>
-                <pre><span class="k">[CRITICAL]</span> auth_jwt — missing HttpOnly flag
-<span class="k">[WARN]</span>     prefs    — SameSite=None without Secure
-<span class="b">[INFO]</span>     Header   — 3,842 B / 4,096 B typical limit
+                <pre><span class="k">[CRITICAL]</span> auth_jwt: missing HttpOnly flag
+<span class="k">[WARN]</span>     prefs: SameSite=None without Secure
+<span class="b">[INFO]</span>     Header: 3,842 B / 4,096 B typical limit
 <span class="s">[BACKUP]</span>   Saved "[Auto-Backup] Before Clear" to Vault</pre>
               </div>
             </div>
@@ -855,70 +851,67 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
 
           <article class="module-row flip">
             <div class="module-copy">
-              <h3 class="module-name">Storage, IndexedDB &amp; Cache API <span class="tag sky">Tab 2</span></h3>
-              <p class="module-summary">Empat media penyimpanan browser dalam satu panel dengan meteran kuota dan export JSON penuh.</p>
+              <h3 class="module-name">Storage, IndexedDB &amp; Cache API</h3>
+              <p class="module-summary">Empat media penyimpanan browser dalam satu panel dengan Copy All JSON, JS restore snippet, dan Quick Import.</p>
               <ul class="feature-ul">
-                <li><b><code>localStorage</code> &amp; <code>sessionStorage</code></b> <span>— CRUD instan, freeze key agar tidak tertimpa halaman, dan progress bar pemakaian terhadap estimasi kuota ~5 MB.</span></li>
-                <li><b>IndexedDB browser &amp; editor</b> <span>— jelajahi database, object store, edit atau <code>Put</code> record JSON (mendukung <i>out-of-line keys</i>), serta filter lokal.</span></li>
-                <li><b>Export JSON Store &amp; Full DB</b> <span>— unduh satu object store atau seluruh database IndexedDB ke file <code>.json</code> dalam sekali klik.</span></li>
-                <li><b>Cache API inspector</b> <span>— periksa daftar bucket dan URL respons tersimpan beserta status dan ukuran, lalu hapus bucket atau entri yang basi.</span></li>
+                <li><b>Copy All JSON, Copy JS &amp; Import</b> <span>untuk <code>localStorage</code> dan <code>sessionStorage</code>: salin semua key sebagai JSON atau snippet <code>Object.entries(...).forEach(...)</code> untuk langsung ditempel ke DevTools akun lain, download <code>.json</code>, atau impor dari file/teks.</span></li>
+                <li><b>Meteran kuota &amp; Freeze key</b>: <span>progress bar pemakaian terhadap limit ~5 MB dan kunci key agar tidak ditimpa script situs.</span></li>
+                <li><b>IndexedDB browser &amp; Full DB Export</b>: <span>edit atau <code>Put</code> record JSON (mendukung <i>out-of-line keys</i>) lalu unduh satu store atau seluruh database ke <code>.json</code>.</span></li>
+                <li><b>Cache API inspector</b>: <span>tombol <b>Copy URLs</b> (semua URL dalam satu bucket), download <code>.json</code>, serta hapus bucket usang.</span></li>
               </ul>
             </div>
             <div class="module-art">
               <div class="code-pane">
-                <div class="code-pane-head"><span>copi-idb-db-app_state.json</span><span>2 stores</span></div>
-                <pre>{
-  <span class="b">"database"</span>: <span class="s">"app_state"</span>,
-  <span class="b">"version"</span>: <span class="k">3</span>,
-  <span class="b">"stores"</span>: {
-    <span class="b">"sessions"</span>: [{ <span class="b">"key"</span>: <span class="s">"current"</span>, <span class="b">"value"</span>: { <span class="b">"role"</span>: <span class="s">"admin"</span> } }],
-    <span class="b">"drafts"</span>: []
-  }
-}</pre>
+                <div class="code-pane-head"><span>localStorage-restore.js</span><span>Copy All JS</span></div>
+                <pre><span class="b">Object</span>.entries({
+  <span class="s">"theme"</span>: <span class="s">"dark"</span>,
+  <span class="s">"sidebar"</span>: <span class="s">"collapsed"</span>,
+  <span class="s">"workspace_id"</span>: <span class="s">"ws_9f2a1"</span>
+}).forEach(([k, v]) =&gt; <span class="k">localStorage</span>.setItem(k, <span class="b">String</span>(v)));</pre>
               </div>
             </div>
           </article>
 
           <article class="module-row">
             <div class="module-copy">
-              <h3 class="module-name">Live Watcher &amp; Freeze Lock <span class="tag sky">Tab 3</span></h3>
+              <h3 class="module-name">Live Watcher &amp; Freeze Lock</h3>
               <p class="module-summary">Ketahui script mana yang diam-diam mengubah atau menghapus cookie dan storage saat halaman berjalan.</p>
               <ul class="feature-ul">
-                <li><b>Diff real-time <i>before → after</i></b> <span>— memantau mutasi <code>document.cookie</code>, <code>localStorage</code>, dan <code>sessionStorage</code> (serta event <code>HttpOnly</code> di mode Extension).</span></li>
-                <li><b>JS Caller Stack Trace</b> <span>— menyaring frame internal Copi agar baris pemanggil pertama langsung menunjuk file aplikasi target.</span></li>
-                <li><b>Freeze Lock per-domain</b> <span>— kunci nilai key atau kunci sebagai terhapus (<i>absent</i>) sehingga script halaman maupun header <code>Set-Cookie</code> di Extension diblokir dan dicatat sebagai <code>blocked</code>.</span></li>
+                <li><b>Diff real-time <i>before → after</i></b>: <span>memantau mutasi <code>document.cookie</code>, <code>localStorage</code>, dan <code>sessionStorage</code> (serta event <code>HttpOnly</code> di mode Extension).</span></li>
+                <li><b>JS Caller Stack Trace</b>: <span>menyaring frame internal Copi agar baris pemanggil pertama langsung menunjuk file aplikasi target.</span></li>
+                <li><b>Freeze Lock per-domain</b>: <span>kunci nilai key atau kunci sebagai terhapus (<i>absent</i>) sehingga script halaman maupun header <code>Set-Cookie</code> di Extension diblokir dan dicatat sebagai <code>blocked</code>.</span></li>
               </ul>
             </div>
             <div class="module-art">
               <div class="code-pane">
                 <div class="code-pane-head"><span>watcher.stream</span><span>1 blocked</span></div>
-                <pre><span class="k">14:02:11</span> [cookie]   session_id  <span class="p">SET</span>
+                <pre><span class="k">14:02:11</span> [cookie] session_id  <span class="p">SET</span>
   before: <span class="c">"(absent)"</span>
   after : <span class="s">"sess_9f2a..."</span>
   caller: <span class="b">auth.bundle.js:142:18</span>
 
-<span class="k">14:02:14</span> [local]    debug_mode  <span class="k">BLOCKED</span> (frozen = "true")</pre>
+<span class="k">14:02:14</span> [local]  debug_mode  <span class="k">BLOCKED</span> (frozen = "true")</pre>
               </div>
             </div>
           </article>
 
           <article class="module-row flip">
             <div class="module-copy">
-              <h3 class="module-name">Auto-Decoder, JWT Workbench &amp; Token Scanner <span class="tag rose">Tab 4</span></h3>
+              <h3 class="module-name">Auto-Decoder, JWT Workbench &amp; Token Scanner</h3>
               <p class="module-summary">Deteksi token otomatis di seluruh permukaan browser dan workbench untuk memeriksa atau memodifikasi JWT secara lokal.</p>
               <ul class="feature-ul">
-                <li><b>Auto-Decoder ketat UTF-8</b> <span>— otomatis mengenali JWT, JSON, URL-encoded JSON, dan Base64 tanpa false-positive mojibake pada string acak.</span></li>
-                <li><b>JWT Workbench (v${version})</b> <span>— hitung mundur masa aktif <code>exp</code>, Copy Header / Copy Payload terpisah, editor JSON untuk header &amp; payload, tombol <code>Set alg: none</code>, dan re-encode UTF-8 (ditandai jelas <i>unsigned / unverified</i> untuk uji lokal).</span></li>
-                <li><b>Token Scanner lintas sumber</b> <span>— mengumpulkan JWT, <code>Bearer</code>, <code>CSRF</code>, dan API key dari cookies, storage, serta header request network ke satu daftar.</span></li>
+                <li><b>Auto-Decoder ketat UTF-8</b>: <span>otomatis mengenali JWT, JSON, URL-encoded JSON, dan Base64 tanpa false-positive mojibake pada string acak.</span></li>
+                <li><b>JWT Workbench</b>: <span>hitung mundur masa aktif <code>exp</code>, Copy Header/Payload terpisah, editor JSON, tombol <code>Set alg: none</code>, dan re-encode UTF-8 (ditandai <i>unsigned / unverified</i> untuk uji lokal).</span></li>
+                <li><b>Token Scanner lintas sumber</b>: <span>mengumpulkan JWT, <code>Bearer</code>, <code>CSRF</code>, dan API key dari cookies, storage, serta header request network ke satu daftar.</span></li>
               </ul>
             </div>
             <div class="module-art">
               <div class="code-pane">
-                <div class="code-pane-head"><span>jwt-workbench</span><span>unsigned · local test</span></div>
+                <div class="code-pane-head"><span>jwt-workbench</span><span>unsigned, local test</span></div>
                 <pre>{ <span class="b">"alg"</span>: <span class="p">"none"</span>, <span class="b">"typ"</span>: <span class="s">"JWT"</span> }
 { <span class="b">"sub"</span>: <span class="s">"pookie_01"</span>, <span class="b">"role"</span>: <span class="s">"tester"</span>, <span class="b">"exp"</span>: <span class="k">1893456000</span> }
 
-<span class="c">// Output re-encode (signature dikosongkan untuk alg:none):</span>
+<span class="c">// Output re-encode (signature kosong untuk alg:none):</span>
 <span class="s">eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0</span>.<span class="b">eyJzdWIiOiJwb29raWVfMDEi...</span>.</pre>
               </div>
             </div>
@@ -926,18 +919,18 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
 
           <article class="module-row">
             <div class="module-copy">
-              <h3 class="module-name">Session Vault, Flow Diff &amp; Enkripsi <span class="tag green">Tab 5</span></h3>
+              <h3 class="module-name">Session Vault, Flow Diff &amp; Enkripsi</h3>
               <p class="module-summary">Ganti akun dalam satu klik, bandingkan efek login/logout terhadap sesi, dan kirim bundle secara aman antar HP dan laptop.</p>
               <ul class="feature-ul">
-                <li><b>Multi-account switcher</b> <span>— simpan snapshot lengkap (cookie + <code>localStorage</code> + <code>sessionStorage</code>) lalu terapkan kembali ke origin target kapan saja.</span></li>
-                <li><b>Capture Flow Diff (v${version})</b> <span>— klik <b>Capture Flow</b>, lakukan aksi di web (login, ganti tenant, checkout), lalu klik <b>Show Flow Diff</b> untuk melihat perubahan sebelum → sesudah secara presisi.</span></li>
-                <li><b>10 format Export &amp; AES-256-GCM</b> <span>— Bundle <code>.copi.json</code>, JSON EditThisCookie, Netscape <code>cookies.txt</code>, Header, cURL, Python <code>requests</code>, Playwright, Puppeteer, Go, dan PowerShell. Enkripsi opsional via WebCrypto <code>PBKDF2-SHA256</code>.</span></li>
-                <li><b>Load File &amp; preview validasi</b> <span>— pilih file langsung dari penyimpanan HP/laptop; Copi langsung menghitung jumlah cookie/storage atau mendeteksi enkripsi sebelum tombol Import ditekan.</span></li>
+                <li><b>Multi-account switcher</b>: <span>simpan snapshot lengkap (cookie + <code>localStorage</code> + <code>sessionStorage</code>) lalu terapkan kembali ke origin target kapan saja.</span></li>
+                <li><b>Capture Flow Diff</b>: <span>klik <b>Capture Flow</b>, lakukan aksi di web (login, ganti tenant, checkout), lalu klik <b>Show Flow Diff</b> untuk melihat perubahan sebelum → sesudah secara presisi.</span></li>
+                <li><b>10 format Export &amp; AES-256-GCM</b>: <span>Bundle <code>.copi.json</code>, JSON EditThisCookie, Netscape <code>cookies.txt</code>, Header, cURL, Python <code>requests</code>, Playwright, Puppeteer, Go, dan PowerShell. Enkripsi opsional via WebCrypto <code>PBKDF2-SHA256</code>.</span></li>
+                <li><b>Load File &amp; preview validasi</b>: <span>pilih file langsung dari HP/laptop; Copi menghitung jumlah cookie/storage atau mendeteksi enkripsi sebelum tombol Import ditekan.</span></li>
               </ul>
             </div>
             <div class="module-art">
               <div class="code-pane">
-                <div class="code-pane-head"><span>flow-diff · baseline → live</span><span>3 changes</span></div>
+                <div class="code-pane-head"><span>flow-diff (baseline → live)</span><span>3 changes</span></div>
                 <pre><span class="s">[ADDED]</span>   cookie: auth_jwt
   + eyJhbGciOiJIUzI1NiJ9...
 <span class="k">[CHANGED]</span> localStorage: cart_count
@@ -950,12 +943,12 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
 
           <article class="module-row flip">
             <div class="module-copy">
-              <h3 class="module-name">Network, WebSocket &amp; Mock/Block <span class="tag amber">Tab 6</span></h3>
+              <h3 class="module-name">Network, WebSocket &amp; Mock/Block</h3>
               <p class="module-summary">Inspeksi lalu lintas <code>fetch</code>, <code>XMLHttpRequest</code>, dan <code>WebSocket</code> tanpa perlu DevTools desktop.</p>
               <ul class="feature-ul">
-                <li><b>Paste cURL → Edit &amp; Replay</b> <span>— tempel perintah <code>curl</code> dari mana saja, parser otomatis mengisi method, URL, headers JSON, dan body untuk dikirim ulang di sesi browser aktif.</span></li>
-                <li><b>Export <code>.har</code> 1.2</b> <span>— simpan seluruh log HTTP sebagai file HAR standar agar bisa dibuka di Chrome DevTools, Postman, atau Charles.</span></li>
-                <li><b>Rule Block / Mock JSON persisten</b> <span>— cegat request <code>fetch</code> maupun <code>XHR</code>, kembalikan status dan body JSON palsu; seluruh aturan tersimpan di <code>CopiSettings</code> dan bertahan saat reload.</span></li>
+                <li><b>Paste cURL → Edit &amp; Replay</b>: <span>tempel perintah <code>curl</code> dari mana saja, parser otomatis mengisi method, URL, headers JSON, dan body untuk dikirim ulang di sesi browser aktif.</span></li>
+                <li><b>Export <code>.har</code> 1.2</b>: <span>simpan seluruh log HTTP sebagai file HAR standar agar bisa dibuka di Chrome DevTools, Postman, atau Charles.</span></li>
+                <li><b>Rule Block / Mock JSON persisten</b>: <span>cegat request <code>fetch</code> maupun <code>XHR</code>, kembalikan status dan body JSON palsu; seluruh aturan tersimpan di <code>CopiSettings</code> dan bertahan saat reload.</span></li>
               </ul>
             </div>
             <div class="module-art">
@@ -970,38 +963,38 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
 
           <article class="module-row">
             <div class="module-copy">
-              <h3 class="module-name">Console &amp; Uncaught Errors <span class="tag red">Tab 7</span></h3>
+              <h3 class="module-name">Console &amp; Uncaught Errors</h3>
               <p class="module-summary">REPL JavaScript lengkap dengan perekam error yang tetap menangkap crash saat kamu menguji situs di HP.</p>
               <ul class="feature-ul">
-                <li><b>Tangkap <code>window.onerror</code> &amp; <code>unhandledrejection</code></b> <span>— selain membungkus <code>console.log/info/warn/error</code>, error runtime dan Promise gagal otomatis terekam dan dilepas rapi saat uninstall.</span></li>
-                <li><b>Filter level &amp; search bar</b> <span>— saring cepat antara <code>all</code>, <code>log</code>, <code>info</code>, <code>warn</code>, <code>error</code>, dan <code>result</code>.</span></li>
-                <li><b>Copy &amp; export <code>.log</code></b> <span>— salin hasil filter ke clipboard atau unduh file teks ber-timestamp.</span></li>
+                <li><b>Tangkap <code>window.onerror</code> &amp; <code>unhandledrejection</code></b>: <span>selain membungkus <code>console.log/info/warn/error</code>, error runtime dan Promise gagal otomatis terekam dan dilepas rapi saat uninstall.</span></li>
+                <li><b>Filter level &amp; search bar</b>: <span>saring cepat antara <code>all</code>, <code>log</code>, <code>info</code>, <code>warn</code>, <code>error</code>, dan <code>result</code>.</span></li>
+                <li><b>Copy &amp; export <code>.log</code></b>: <span>salin hasil filter ke clipboard atau unduh file teks ber-timestamp.</span></li>
               </ul>
             </div>
             <div class="module-art">
               <div class="code-pane">
                 <div class="code-pane-head"><span>copi-console.log</span><span>filter: error</span></div>
-                <pre>[14:04:01] <span class="p">[ERROR]</span> [Uncaught Error] TypeError: Cannot read properties of undefined
-[14:04:03] <span class="p">[ERROR]</span> [Unhandled Rejection] HTTP 401 on /api/me</pre>
+                <pre>[14:04:01] <span class="p">[ERROR]</span> [Uncaught Error] TypeError: undefined
+[14:04:03] <span class="p">[ERROR]</span> [Unhandled Rejection] HTTP 401 /api/me</pre>
               </div>
             </div>
           </article>
 
           <article class="module-row flip">
             <div class="module-copy">
-              <h3 class="module-name">Tools, Diagnostic Report &amp; Backup <span class="tag green">Tab 8</span></h3>
+              <h3 class="module-name">Tools, Diagnostic Report &amp; Backup</h3>
               <p class="module-summary">Kumpulan utilitas harian, pembuat laporan bug sekali klik, dan backup konfigurasi menyeluruh.</p>
               <ul class="feature-ul">
-                <li><b>Element Picker &amp; Copy Unlocker</b> <span>— sentuh elemen untuk mengambil CSS selector, XPath, <code>outerHTML</code>, sembunyikan, atau hapus; buka kunci blokir seleksi teks &amp; klik kanan.</span></li>
-                <li><b>Quick Snippets + Auto-Run per domain</b> <span>— simpan skrip JS sendiri, jadwalkan jalan otomatis di domain tertentu, atau pulihkan 4 preset bawaan kapan saja.</span></li>
-                <li><b>Diagnostic Report (<code>.md</code> / <code>.json</code>)</b> <span>— gabungkan info environment, skor audit cookie, temuan token (otomatis tersamar saat <i>Mask Secrets</i> aktif), error console, dan request HTTP gagal ke satu file siap lampirkan ke issue/PR.</span></li>
-                <li><b>Export / Import Settings</b> <span>— backup <code>protectedDomains</code>, <code>freezeRules</code>, <code>mockRules</code>, <code>snippets</code>, dan preferensi UI dalam satu file <code>.json</code>.</span></li>
+                <li><b>Element Picker &amp; Copy Unlocker</b>: <span>sentuh elemen untuk mengambil CSS selector, XPath, <code>outerHTML</code>, sembunyikan, atau hapus; buka kunci blokir seleksi teks &amp; klik kanan.</span></li>
+                <li><b>Quick Snippets + Auto-Run per domain</b>: <span>simpan skrip JS sendiri, jadwalkan jalan otomatis di domain tertentu, atau pulihkan 4 preset bawaan kapan saja.</span></li>
+                <li><b>Diagnostic Report (<code>.md</code> / <code>.json</code>)</b>: <span>gabungkan info environment, skor audit cookie, temuan token (otomatis tersamar saat <i>Mask Secrets</i> aktif), error console, dan request HTTP gagal ke satu file siap lampirkan ke issue/PR.</span></li>
+                <li><b>Export / Import Settings</b>: <span>backup <code>protectedDomains</code>, <code>freezeRules</code>, <code>mockRules</code>, <code>snippets</code>, dan preferensi UI dalam satu file <code>.json</code>.</span></li>
               </ul>
             </div>
             <div class="module-art">
               <div class="code-pane">
                 <div class="code-pane-head"><span>copi-report-app.md</span><span>secrets masked</span></div>
-                <pre><span class="b"># Copi Diagnostic Report — app.example.com</span>
+                <pre><span class="b"># Copi Diagnostic Report (app.example.com)</span>
 - Cookie Audit Score: <span class="k">82/100</span> (14 cookies, 6 HttpOnly)
 - Secrets Masked    : <span class="s">Yes</span> (sk_l…••••)
 - Console Errors    : <span class="p">2</span>
@@ -1021,8 +1014,8 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
             <p>Dock, tab aktif, ukuran panel, posisi FAB, dan tinggi bottom-sheet otomatis tersimpan serta di-clamp ulang saat layar HP diputar. Padding bawah mengikuti <code>env(safe-area-inset-bottom)</code>.</p>
           </div>
           <div class="global-item">
-            <h3>Command Palette &amp; Hide FAB</h3>
-            <p>Tekan <code>Ctrl+K</code> untuk berpindah tab, mencari cookie, atau menyembunyikan tombol mengambang sementara (di HP pulihkan lewat <b>tap 3 jari</b>, di desktop <code>Alt+Shift+C</code>).</p>
+            <h3>Command Palette &amp; Copy Bundle</h3>
+            <p>Tekan <code>Ctrl+K</code> untuk Copy All Cookies JSON, Copy All <code>localStorage</code>/<code>sessionStorage</code>, Copy Full Origin Bundle, atau menyembunyikan tombol mengambang sementara (di HP pulihkan via <b>tap 3 jari</b>).</p>
           </div>
         </div>
       </div>
@@ -1055,7 +1048,7 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
 
           <div class="gen-box">
             <h3>Inline Self-Contained (Offline)</h3>
-            <p>Seluruh kode Copi dibungkus di dalam URL bookmark. Catatan: sebagian browser HP membatasi panjang bookmark (~64–100 KB), jadi untuk Android lebih disarankan Userscript Via.</p>
+            <p>Seluruh kode Copi dibungkus di dalam URL bookmark. Catatan: sebagian browser HP membatasi panjang bookmark (sekitar 64-100 KB), jadi untuk Android lebih disarankan Userscript Via.</p>
             <textarea id="inlineOut" readonly style="min-height: 146px;" aria-label="Kode Inline Bookmarklet"></textarea>
             <div class="btn-row">
               <a id="dragInline" class="btn sm" href="#">Drag: Copi (Inline)</a>
@@ -1075,11 +1068,11 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
 
         <div class="install-grid">
           <div class="install-block highlight">
-            <h3>Via Browser (Android) — Userscript</h3>
+            <h3>Via Browser (Android): Userscript</h3>
             <ol>
               <li>Salin URL di bawah, lalu impor melalui <b>Via → Settings → Scripts → Add (+)</b>.</li>
               <li>Gunakan <b><code>copi.via.user.js</code></b> (self-contained, <code>@grant none</code>, tahan CSP) atau <b><code>copi.via-loader.user.js</code></b> (&lt;1 KB jika paste buffer Via terbatas).</li>
-              <li>Seret garis atas bottom-sheet (28–96 vh) untuk memperbesar/memperkecil, tap garis atau ikon panah di header untuk toggle 48↔95 vh, atau seret ke bawah 20 vh untuk minimize.</li>
+              <li>Seret garis atas bottom-sheet (28-96 vh) untuk memperbesar/memperkecil, tap garis atau ikon panah di header untuk toggle 48↔95 vh, atau seret ke bawah 20 vh untuk minimize.</li>
             </ol>
             <div class="url-bar">
               <span>${pagesBaseUrl}/copi.via.user.js</span>
@@ -1128,7 +1121,7 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
 
   <footer>
     <div class="container footer-inner">
-      <span><b>Copi (Cookie Pookie)</b> v${version} — Lisensi MIT · josskixg</span>
+      <span><b>Copi (Cookie Pookie)</b> v${version}, Lisensi MIT, josskixg</span>
       <div class="footer-links">
         <a href="${repoUrl}">GitHub Repo</a>
         <a href="${releasesLatestUrl}">Releases</a>
@@ -1141,7 +1134,6 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
   <script>
     const INLINE_URI = ${JSON.stringify(inlineCode)};
 
-    // Theme toggle (persisted)
     const html = document.documentElement;
     const themeBtn = document.getElementById('themeBtn');
     const savedTheme = localStorage.getItem('copi_pages_theme');
@@ -1154,7 +1146,6 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       localStorage.setItem('copi_pages_theme', next);
     });
 
-    // Copy helper with inline label feedback (no alert dialogs)
     async function copyWithFeedback(text, btn, doneLabel = 'Tersalin!') {
       const orig = btn.textContent;
       let ok = false;
@@ -1179,7 +1170,6 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       btn.addEventListener('click', () => copyWithFeedback(btn.getAttribute('data-copy') || '', btn));
     });
 
-    // Interactive Workbench Preview
     let masked = false;
     let activeWb = 'cookies';
     const mask = (v) => (!masked ? v : v.length <= 6 ? '•'.repeat(v.length) : v.slice(0, 4) + '…•••• (' + v.length + ')');
@@ -1191,14 +1181,14 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
       const jwtVal = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJwb29raWVfMDEiLCJyb2xlIjoiYWRtaW4ifQ.demo';
       const views = {
         cookies: \`
-          <div class="wb-row"><div style="min-width:0;flex:1"><div class="wb-name">auth_jwt</div><div class="wb-val">\${mask(jwtVal)}</div><div class="wb-tags"><span class="tag amber">HttpOnly</span><span class="tag sky">Secure</span><span class="tag rose">JWT Valid</span><span class="tag green">&lt;24h</span></div></div><span style="font-size:10.5px;color:#8f8478">.app.example.com</span></div>
-          <div class="wb-row"><div style="min-width:0;flex:1"><div class="wb-name">csrf_token</div><div class="wb-val">\${mask('c7f91a2e8b4031d9')}</div><div class="wb-tags"><span class="tag sky">Frozen</span><span class="tag">SameSite:lax</span></div></div><span style="font-size:10.5px;color:#8f8478">example.com</span></div>
-          <p class="wb-note">Bulk flags (+Secure, Lax, Strict, None), Audit skor 0–100, dan [Auto-Backup] otomatis sebelum Clear.</p>\`,
+          <div class="wb-row"><div style="min-width:0;flex:1"><div class="wb-name">auth_jwt</div><div class="wb-val">\${mask(jwtVal)}</div><div class="wb-tags"><span class="tag amber">HttpOnly</span><span class="tag sky">Secure</span><span class="tag rose">JWT Valid</span><span class="tag green">Copy All</span></div></div><span class="wb-meta">.app.example.com</span></div>
+          <div class="wb-row"><div style="min-width:0;flex:1"><div class="wb-name">csrf_token</div><div class="wb-val">\${mask('c7f91a2e8b4031d9')}</div><div class="wb-tags"><span class="tag sky">Frozen</span><span class="tag">SameSite:lax</span></div></div><span class="wb-meta">example.com</span></div>
+          <p class="wb-note">Toolbar cepat: Copy All JSON, .json, Import, bulk flags (+Secure/SameSite), dan [Auto-Backup].</p>\`,
         storage: \`
-          <div class="wb-row"><div style="min-width:0;flex:1"><div class="wb-name">localStorage · user_profile</div><div class="wb-val">\${mask('{"id":42,"plan":"pro"}')}</div><div class="wb-tags"><span class="tag green">1.4 KB / ~5 MB</span></div></div></div>
+          <div class="wb-row"><div style="min-width:0;flex:1"><div class="wb-name">localStorage: user_profile</div><div class="wb-val">\${mask('{"id":42,"plan":"pro"}')}</div><div class="wb-tags"><span class="tag green">Copy All JSON</span><span class="tag amber">JS Snippet</span><span class="tag sky">Import</span></div></div></div>
           <pre class="wb-pre">IndexedDB: app_state (v3)
   sessions (1 row)  → export .json / Full DB
-  drafts   (0 rows) → Put JSON record</pre>\`,
+Cache API: static-v1 → Copy URLs / .json</pre>\`,
         watcher: \`
           <pre class="wb-pre">14:02:11 [cookie]  session_id  SET
   before: (absent)
@@ -1208,10 +1198,10 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
 14:02:14 [local]   debug_mode  BLOCKED (frozen)</pre>
           <p class="wb-note">Frame internal Copi otomatis disaring agar stack trace langsung menunjuk kode aplikasi.</p>\`,
         tokens: \`
-          <div class="wb-row"><div style="min-width:0;flex:1"><div class="wb-name">JWT · cookie: auth_jwt</div><div class="wb-val">\${mask(jwtVal)}</div><div class="wb-tags"><span class="tag green">Expires in 2h</span><span class="tag amber">Tamper / Edit</span><span class="tag">alg: none</span></div></div></div>
-          <pre class="wb-pre">\${masked ? '••• Masked — click Copy for original •••' : '{\\n  "sub": "pookie_01",\\n  "role": "admin",\\n  "scope": ["cookies", "vault"]\\n}'}</pre>\`,
+          <div class="wb-row"><div style="min-width:0;flex:1"><div class="wb-name">JWT (cookie: auth_jwt)</div><div class="wb-val">\${mask(jwtVal)}</div><div class="wb-tags"><span class="tag green">Expires in 2h</span><span class="tag amber">Tamper / Edit</span><span class="tag">alg: none</span></div></div></div>
+          <pre class="wb-pre">\${masked ? '••• Masked (click Copy for original) •••' : '{\\n  "sub": "pookie_01",\\n  "role": "admin",\\n  "scope": ["cookies", "vault"]\\n}'}</pre>\`,
         vault: \`
-          <div class="wb-row"><div style="min-width:0;flex:1"><div class="wb-name">Admin Account · app.example.com</div><div class="wb-tags"><span class="tag green">12 cookies</span><span class="tag">4 localStorage</span><span class="tag rose">AES-256-GCM</span></div></div><span class="tag amber">Apply</span></div>
+          <div class="wb-row"><div style="min-width:0;flex:1"><div class="wb-name">Admin Account (app.example.com)</div><div class="wb-tags"><span class="tag green">12 cookies</span><span class="tag">4 localStorage</span><span class="tag rose">AES-256-GCM</span></div></div><span class="tag amber">Apply</span></div>
           <pre class="wb-pre">Flow Diff (Baseline → Live):
   + [ADDED]   cookie: auth_jwt
   ~ [CHANGED] localStorage: cart_count ("0" → "2")</pre>\`,
@@ -1251,7 +1241,6 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
 
     renderWb();
 
-    // Bookmarklet generator
     const hostInput = document.getElementById('hostUrl');
     const loaderOut = document.getElementById('loaderOut');
     const dragLoader = document.getElementById('dragLoader');

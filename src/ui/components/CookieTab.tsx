@@ -1,10 +1,11 @@
 import type { JSX } from 'preact';
-import { useMemo, useState } from 'preact/hooks';
+import { useMemo, useRef, useState } from 'preact/hooks';
 import type { CopiAdapter } from '../../adapters/types';
 import { auditCookies, estimateCookieHeaderBytes } from '../../core/audit';
 import { decodeJwt, maskSecretValue } from '../../core/decoders';
-import { exportCookieHeader } from '../../core/formats';
+import { exportCookieHeader, exportEditThisCookieJson, parseImportText } from '../../core/formats';
 import type { I18nDict } from '../../core/i18n';
+import { downloadTextFile } from '../../core/page-utils';
 import type { CookieItem, CookieMutationInput, DomainSummary, FreezeRule, SameSiteMode } from '../../types';
 import { CopyIcon, LockIcon, PlusIcon, RefreshIcon, TrashIcon } from '../icons';
 import { ValueInspector } from './ValueInspector';
@@ -83,6 +84,10 @@ export function CookieTab({
   const [editing, setEditing] = useState<CookieMutationInput | null>(null);
   const [expHours, setExpHours] = useState<string>('24');
   const [busy, setBusy] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importReplace, setImportReplace] = useState(false);
+  const importFileRef = useRef<HTMLInputElement | null>(null);
 
   const isCookieFrozen = (c: CookieItem) =>
     freezeRules.some((r) => r.enabled && r.target === 'cookie' && r.key === c.name);
@@ -324,6 +329,40 @@ export function CookieTab({
     }
   };
 
+  const handleQuickImport = async () => {
+    const raw = importText.trim();
+    if (!raw) {
+      onNotify('Paste cookies JSON, cookies.txt, Cookie header, or cURL first.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const parsed = parseImportText(raw, activeDom);
+      if (importReplace) {
+        await onAutoBackup?.(`Before Quick Import (${activeDom})`);
+        await adapter.clearCookies(activeDom);
+      }
+      let ok = 0;
+      let fail = 0;
+      for (const c of parsed.cookies) {
+        try {
+          await adapter.setCookie(c);
+          ok++;
+        } catch {
+          fail++;
+        }
+      }
+      setImportOpen(false);
+      setImportText('');
+      await onRefresh();
+      onNotify(`Imported ${ok} cookie(s)${fail > 0 ? `, ${fail} failed` : ''}.`);
+    } catch (err) {
+      onNotify(`Import failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleClearUnprotected = async () => {
     if (!adapter.clearUnprotectedCookies) return;
     if (!confirm(`Clear all cookies EXCEPT ${protectedDomains.length} protected domain(s)?`)) return;
@@ -391,6 +430,35 @@ export function CookieTab({
           ))}
         </div>
 
+        <button
+          type="button"
+          class="copi-btn sm"
+          disabled={filtered.length === 0}
+          onClick={() => onCopy(exportEditThisCookieJson(filtered), `Copied all ${filtered.length} cookie(s) as JSON`)}
+          title="Copy all visible cookies as JSON"
+        >
+          <CopyIcon /> Copy All
+        </button>
+        <button
+          type="button"
+          class="copi-btn sm"
+          disabled={filtered.length === 0}
+          onClick={() => {
+            downloadTextFile(`copi-cookies-${activeDom || 'all'}.json`, exportEditThisCookieJson(filtered), 'application/json');
+            onNotify(`Downloaded ${filtered.length} cookie(s).`);
+          }}
+          title="Download visible cookies as JSON"
+        >
+          .json
+        </button>
+        <button
+          type="button"
+          class={`copi-btn sm ${importOpen ? 'primary' : ''}`}
+          onClick={() => setImportOpen((v) => !v)}
+          title="Quick import cookies JSON, cookies.txt, header, or cURL"
+        >
+          Import
+        </button>
         <button type="button" class="copi-btn primary sm" onClick={startNew}>
           <PlusIcon /> {dict.add}
         </button>
@@ -419,6 +487,45 @@ export function CookieTab({
           </button>
         )}
       </div>
+
+      {importOpen && (
+        <div class="copi-card" style={{ margin: '10px 14px 0', flexShrink: 0 }}>
+          <div class="copi-card-title">
+            <span>Quick Import Cookies ({activeDom})</span>
+            <div style={{ display: 'flex', gap: '6px' }}>
+              <input
+                ref={importFileRef}
+                type="file"
+                accept=".json,.txt,.curl,.sh"
+                style={{ display: 'none' }}
+                onChange={async (e) => {
+                  const input = e.target as HTMLInputElement;
+                  const file = input.files?.[0];
+                  input.value = '';
+                  if (!file) return;
+                  setImportText(await file.text());
+                }}
+              />
+              <button type="button" class="copi-btn sm" onClick={() => importFileRef.current?.click()}>Load File</button>
+              <button type="button" class="copi-btn sm" onClick={() => setImportOpen(false)}>{dict.cancel}</button>
+            </div>
+          </div>
+          <textarea
+            class="copi-textarea"
+            style={{ minHeight: '88px', marginBottom: '8px' }}
+            placeholder="Paste EditThisCookie JSON, Netscape cookies.txt, Cookie: a=1; b=2, or cURL…"
+            value={importText}
+            onInput={(e) => setImportText((e.target as HTMLTextAreaElement).value)}
+          />
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <label class="copi-check">
+              <input type="checkbox" checked={importReplace} onChange={(e) => setImportReplace((e.target as HTMLInputElement).checked)} />
+              {dict.replaceExisting}
+            </label>
+            <button type="button" class="copi-btn primary sm" disabled={busy} onClick={handleQuickImport}>{dict.importNow}</button>
+          </div>
+        </div>
+      )}
 
       {checkedIds.size > 0 && (
         <div class="copi-bulk-bar">
