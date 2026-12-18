@@ -2,6 +2,7 @@ import type { JSX } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import { sharedWatcher } from '../../core/watcher';
 import type { I18nDict } from '../../core/i18n';
+import { downloadTextFile } from '../../core/page-utils';
 import type { FreezeRule, WatcherEvent, WatchTargetType } from '../../types';
 import { CopyIcon, LockIcon, TrashIcon } from '../icons';
 
@@ -93,6 +94,17 @@ export function WatcherTab({
             onClick={() => onCopy(sharedWatcher.exportEventsJson(), 'Watcher log JSON copied')}
           >
             <CopyIcon /> {dict.exportBtn}
+          </button>
+          <button
+            type="button"
+            class="copi-btn sm"
+            disabled={events.length === 0}
+            onClick={() => {
+              downloadTextFile(`copi-watcher-${Date.now()}.json`, sharedWatcher.exportEventsJson(), 'application/json');
+              onNotify(`Downloaded ${events.length} watcher event(s).`);
+            }}
+          >
+            .json
           </button>
           <button
             type="button"

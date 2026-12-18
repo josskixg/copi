@@ -61,6 +61,7 @@ export function StorageTab({
   const [importText, setImportText] = useState('');
   const [importReplace, setImportReplace] = useState(false);
   const importFileRef = useRef<HTMLInputElement | null>(null);
+  const idbImportRef = useRef<HTMLInputElement | null>(null);
 
   const [dbs, setDbs] = useState<IndexedDbInfo[]>([]);
   const [activeDb, setActiveDb] = useState<string | null>(null);
@@ -191,6 +192,46 @@ export function StorageTab({
         onNotify(`Restored ${snapshot.length} items to ${area}.`);
       },
     });
+  };
+
+  const handleImportIdbFile = async (e: Event) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || !activeDb) return;
+    try {
+      const parsed = JSON.parse(await file.text()) as unknown;
+      let count = 0;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && 'stores' in parsed) {
+        const stores = (parsed as { stores: Record<string, unknown[]> }).stores;
+        for (const [storeName, rows] of Object.entries(stores)) {
+          if (!Array.isArray(rows)) continue;
+          for (const row of rows) {
+            const val = row && typeof row === 'object' && 'value' in row ? (row as { value: unknown }).value : row;
+            const rawKey = row && typeof row === 'object' && 'key' in row ? ((row as { key: unknown }).key as IDBValidKey) : undefined;
+            await adapter.putIndexedDbRecord(activeDb, storeName, val, rawKey, selectedTabId);
+            count++;
+          }
+        }
+      } else if (Array.isArray(parsed) && activeStore) {
+        for (const row of parsed) {
+          const val = row && typeof row === 'object' && 'value' in row && 'key' in row ? (row as { value: unknown }).value : row;
+          const rawKey = row && typeof row === 'object' && 'value' in row && 'key' in row ? ((row as { key: unknown }).key as IDBValidKey) : undefined;
+          await adapter.putIndexedDbRecord(activeDb, activeStore, val, rawKey, selectedTabId);
+          count++;
+        }
+      } else {
+        throw new Error('Expected exported store array JSON or Full DB { stores: ... } JSON.');
+      }
+      if (activeStore) {
+        const recs = await adapter.readIndexedDbRecords(activeDb, activeStore, selectedTabId);
+        setRecords(recs);
+      }
+      await loadIdbAndCache();
+      onNotify(`Imported ${count} IndexedDB record(s) into "${activeDb}".`);
+    } catch (err) {
+      onNotify(`IndexedDB import failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   };
 
   const handleSaveIdbJson = async () => {
@@ -470,7 +511,37 @@ export function StorageTab({
                     />
                   </label>
                   <label class="copi-field full">
-                    <span class="copi-label">Value</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <span class="copi-label">Value</span>
+                      <button
+                        type="button"
+                        class="copi-btn sm"
+                        style={{ marginLeft: 'auto', minHeight: '22px', padding: '0 8px', fontSize: '11px' }}
+                        onClick={() => {
+                          try {
+                            setEditing({ ...editing, value: JSON.stringify(JSON.parse(editing.value), null, 2) });
+                          } catch {
+                            onNotify('Value is not valid JSON.');
+                          }
+                        }}
+                      >
+                        Prettify JSON
+                      </button>
+                      <button
+                        type="button"
+                        class="copi-btn sm"
+                        style={{ minHeight: '22px', padding: '0 8px', fontSize: '11px' }}
+                        onClick={() => {
+                          try {
+                            setEditing({ ...editing, value: JSON.stringify(JSON.parse(editing.value)) });
+                          } catch {
+                            onNotify('Value is not valid JSON.');
+                          }
+                        }}
+                      >
+                        Minify
+                      </button>
+                    </div>
                     <textarea
                       class="copi-textarea"
                       style={{ minHeight: '140px' }}
@@ -498,6 +569,18 @@ export function StorageTab({
                       >
                         <LockIcon locked={isKeyFrozen(subTab, selectedEntry.key)} />
                         {isKeyFrozen(subTab, selectedEntry.key) ? dict.frozen : dict.freeze}
+                      </button>
+                      <button
+                        type="button"
+                        class="copi-btn sm"
+                        onClick={() =>
+                          onCopy(
+                            `${subTab}.setItem(${JSON.stringify(selectedEntry.key)}, ${JSON.stringify(selectedEntry.value)});`,
+                            `Copied ${subTab}.setItem snippet`,
+                          )
+                        }
+                      >
+                        <CopyIcon /> JS
                       </button>
                       <button
                         type="button"
@@ -625,6 +708,20 @@ export function StorageTab({
                     }}
                   >
                     Full DB
+                  </button>
+                  <input
+                    ref={idbImportRef}
+                    type="file"
+                    accept=".json"
+                    style={{ display: 'none' }}
+                    onChange={handleImportIdbFile}
+                  />
+                  <button
+                    type="button"
+                    class="copi-btn sm"
+                    onClick={() => idbImportRef.current?.click()}
+                  >
+                    Import
                   </button>
                   <button
                     type="button"

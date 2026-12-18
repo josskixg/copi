@@ -2,6 +2,7 @@ import type { JSX } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import { maskSecretValue, scanForTokens } from '../../core/decoders';
 import type { I18nDict } from '../../core/i18n';
+import { downloadTextFile } from '../../core/page-utils';
 import type { CookieItem, NetworkEntry, StorageEntry, TokenFinding } from '../../types';
 import { CopyIcon } from '../icons';
 import { ValueInspector } from './ValueInspector';
@@ -45,6 +46,24 @@ export function TokensTab({
         <span style={{ fontSize: '12px', color: 'var(--md-on-surface-variant)' }}>
           <b>{findings.length}</b> — {dict.tokensFound}
         </span>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: '5px' }}>
+          <button
+            type="button"
+            class="copi-btn sm"
+            disabled={findings.length === 0}
+            onClick={() => onCopy(JSON.stringify(findings, null, 2), `Copied ${findings.length} token finding(s) as JSON`)}
+          >
+            <CopyIcon /> Copy All
+          </button>
+          <button
+            type="button"
+            class="copi-btn sm"
+            disabled={findings.length === 0}
+            onClick={() => downloadTextFile('copi-tokens.json', JSON.stringify(findings, null, 2), 'application/json')}
+          >
+            .json
+          </button>
+        </div>
       </div>
 
       <div class="copi-split">

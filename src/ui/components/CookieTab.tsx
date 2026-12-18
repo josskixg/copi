@@ -363,6 +363,34 @@ export function CookieTab({
     }
   };
 
+  const handleClearExpired = async () => {
+    const nowSec = Date.now() / 1000;
+    const expired = cookies.filter(
+      (c) => typeof c.expirationDate === 'number' && c.expirationDate > 0 && c.expirationDate < nowSec && !isCookieProtected(c),
+    );
+    if (expired.length === 0) {
+      onNotify('No expired unprotected cookies found.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await onAutoBackup?.(`Before Clear Expired (${expired.length})`);
+      const snapshots = expired.map((c) => ({ ...c }));
+      for (const c of expired) await adapter.deleteCookie(c);
+      await onRefresh();
+      onNotify(`Removed ${snapshots.length} expired cookie(s).`, {
+        label: dict.undo,
+        run: async () => {
+          for (const s of snapshots) await adapter.setCookie(toMutationInput(s));
+          await onRefresh();
+          onNotify(`Restored ${snapshots.length} cookie(s).`);
+        },
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleClearUnprotected = async () => {
     if (!adapter.clearUnprotectedCookies) return;
     if (!confirm(`Clear all cookies EXCEPT ${protectedDomains.length} protected domain(s)?`)) return;
@@ -480,6 +508,15 @@ export function CookieTab({
           onClick={handleClearDomain}
         >
           <TrashIcon /> {dict.clear} ({filtered.length})
+        </button>
+        <button
+          type="button"
+          class="copi-btn sm"
+          disabled={cookies.length === 0 || busy}
+          onClick={handleClearExpired}
+          title="Remove cookies whose expiration date is already in the past"
+        >
+          Clear Expired
         </button>
         {adapter.clearUnprotectedCookies && (
           <button type="button" class="copi-btn danger sm" disabled={busy} onClick={handleClearUnprotected}>
@@ -705,7 +742,37 @@ export function CookieTab({
                     />
                   </label>
                   <label class="copi-field full">
-                    <span class="copi-label">Value</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <span class="copi-label">Value</span>
+                      <button
+                        type="button"
+                        class="copi-btn sm"
+                        style={{ marginLeft: 'auto', minHeight: '22px', padding: '0 8px', fontSize: '11px' }}
+                        onClick={() => {
+                          try {
+                            setEditing({ ...editing, value: JSON.stringify(JSON.parse(editing.value), null, 2) });
+                          } catch {
+                            onNotify('Value is not valid JSON.');
+                          }
+                        }}
+                      >
+                        Prettify JSON
+                      </button>
+                      <button
+                        type="button"
+                        class="copi-btn sm"
+                        style={{ minHeight: '22px', padding: '0 8px', fontSize: '11px' }}
+                        onClick={() => {
+                          try {
+                            setEditing({ ...editing, value: JSON.stringify(JSON.parse(editing.value)) });
+                          } catch {
+                            onNotify('Value is not valid JSON.');
+                          }
+                        }}
+                      >
+                        Minify
+                      </button>
+                    </div>
                     <textarea
                       class="copi-textarea"
                       value={editing.value}
@@ -745,6 +812,28 @@ export function CookieTab({
                       onInput={(e) => setExpHours((e.target as HTMLInputElement).value)}
                       placeholder="24"
                     />
+                    <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '4px' }}>
+                      {(
+                        [
+                          ['Session', ''],
+                          ['+1h', '1'],
+                          ['+1d', '24'],
+                          ['+7d', '168'],
+                          ['+30d', '720'],
+                          ['+1y', '8760'],
+                        ] as const
+                      ).map(([lbl, hrs]) => (
+                        <button
+                          key={lbl}
+                          type="button"
+                          class={`copi-btn sm ${expHours === hrs ? 'primary' : ''}`}
+                          style={{ minHeight: '24px', padding: '0 9px', fontSize: '11px' }}
+                          onClick={() => setExpHours(hrs)}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
                   </label>
                   <div class="copi-field full">
                     <div class="copi-checks">
@@ -798,6 +887,13 @@ export function CookieTab({
                       </button>
                       <button type="button" class="copi-btn sm" disabled={busy} onClick={() => handleExtendExpiry([selectedCookie], 30)}>
                         {dict.extend30d}
+                      </button>
+                      <button
+                        type="button"
+                        class="copi-btn sm"
+                        onClick={() => onCopy(exportEditThisCookieJson([selectedCookie]), 'Cookie JSON copied')}
+                      >
+                        <CopyIcon /> JSON
                       </button>
                       <button
                         type="button"
