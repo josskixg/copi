@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">Copi (Cookie Pookie) logo — color symbol</title>
+  <g id="symbol">
+    <!-- Baked golden crust rim (exact 52° tangency: R=106, r=44, capR=31) -->
+    <path fill="#D97E34" d="M 193.26 44.47 A 106 106 0 1 0 193.26 211.53 A 31 31 0 0 0 155.09 162.67 A 44 44 0 1 1 155.09 93.33 A 31 31 0 0 0 193.26 44.47 Z" />
+    <!-- Warm caramel cookie body (exact 52° tangency: R=99, r=51, capR=24) -->
+    <path fill="#F5A65B" d="M 188.95 49.99 A 99 99 0 1 0 188.95 206.01 A 24 24 0 0 0 159.4 168.19 A 51 51 0 1 1 159.4 87.81 A 24 24 0 0 0 188.95 49.99 Z" />
+    <!-- Chocolate & Pookie Rose chips -->
+    <circle cx="72" cy="74" r="14" fill="#3B1F16" />
+    <circle cx="58" cy="134" r="12" fill="#F472B6" />
+    <circle cx="104" cy="196" r="14" fill="#3B1F16" />
+    <circle cx="144" cy="58" r="11" fill="#3B1F16" />
+    <circle cx="158" cy="192" r="10" fill="#F472B6" />
+    <!-- Floating cookie crumb & mini rose crumb -->
+    <circle cx="206" cy="128" r="23" fill="#D97E34" />
+    <circle cx="206" cy="128" r="17" fill="#F5A65B" />
+    <circle cx="202" cy="124" r="6.5" fill="#3B1F16" />
+    <circle cx="222" cy="94" r="8" fill="#F472B6" />
+  </g>
+</svg>

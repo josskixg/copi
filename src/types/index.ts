@@ -1,0 +1,207 @@
+export type RuntimeMode = 'extension' | 'userscript' | 'standalone';
+
+export type SameSiteMode = 'unspecified' | 'no_restriction' | 'lax' | 'strict';
+
+export interface AdapterCapabilities {
+  runtime: RuntimeMode;
+  canCrossOriginCookies: boolean;
+  canReadHttpOnly: boolean;
+  canCrossTabStorage: boolean;
+  canPersistentVault: boolean;
+  canHookPage: boolean;
+  label: string;
+}
+
+export interface CookieItem {
+  name: string;
+  value: string;
+  domain: string;
+  path: string;
+  secure?: boolean;
+  httpOnly?: boolean;
+  sameSite?: SameSiteMode;
+  expirationDate?: number; // Unix seconds
+  hostOnly?: boolean;
+  session?: boolean;
+  storeId?: string;
+  partitionKey?: string;
+}
+
+export interface CookieMutationInput {
+  name: string;
+  value: string;
+  domain?: string;
+  path?: string;
+  secure?: boolean;
+  httpOnly?: boolean;
+  sameSite?: SameSiteMode;
+  expirationDate?: number;
+  url?: string;
+}
+
+export interface DomainSummary {
+  domain: string;
+  count: number;
+  httpOnlyCount: number;
+}
+
+export interface TabTarget {
+  id: number;
+  title: string;
+  url: string;
+  origin: string;
+  active: boolean;
+}
+
+export interface StorageEntry {
+  key: string;
+  value: string;
+  size: number;
+}
+
+export interface IndexedDbRecord {
+  key: string;
+  rawKey: unknown;
+  value: unknown;
+}
+
+export interface IndexedDbStoreInfo {
+  name: string;
+  keyPath: string | string[] | null;
+  autoIncrement: boolean;
+  count: number;
+}
+
+export interface IndexedDbInfo {
+  name: string;
+  version: number;
+  stores: IndexedDbStoreInfo[];
+}
+
+export interface CacheEntryInfo {
+  url: string;
+  method: string;
+  status: number;
+  contentType: string;
+  size: number;
+}
+
+export interface CacheBucketInfo {
+  name: string;
+  entries: CacheEntryInfo[];
+}
+
+export type WatchTargetType = 'cookie' | 'localStorage' | 'sessionStorage';
+export type WatchActionType = 'set' | 'remove' | 'clear' | 'blocked';
+
+export interface WatcherEvent {
+  id: string;
+  timestamp: number;
+  target: WatchTargetType;
+  action: WatchActionType;
+  key: string;
+  before: string | null;
+  after: string | null;
+  stack: string;
+  caller: string;
+}
+
+export interface FreezeRule {
+  id: string;
+  target: WatchTargetType;
+  key: string;
+  domain?: string;
+  lockedValue: string | null; // null means freeze as deleted/absent
+  enabled: boolean;
+  createdAt: number;
+}
+
+export interface SessionProfile {
+  id: string;
+  name: string;
+  origin: string;
+  domain: string;
+  createdAt: number;
+  updatedAt: number;
+  notes?: string;
+  cookies: CookieItem[];
+  localStorage: Record<string, string>;
+  sessionStorage: Record<string, string>;
+}
+
+export interface NetworkEntry {
+  id: string;
+  timestamp: number;
+  kind: 'fetch' | 'xhr';
+  method: string;
+  url: string;
+  status: number;
+  statusText: string;
+  durationMs: number;
+  requestHeaders: Record<string, string>;
+  requestBody: string | null;
+  responseHeaders: Record<string, string>;
+  responseBody: string | null;
+  error?: string;
+}
+
+export type ConsoleLevel = 'log' | 'info' | 'warn' | 'error' | 'result';
+
+export interface ConsoleEntry {
+  id: string;
+  timestamp: number;
+  level: ConsoleLevel;
+  text: string;
+  isCommand?: boolean;
+}
+
+export interface DecodedJwt {
+  header: Record<string, unknown>;
+  payload: Record<string, unknown>;
+  signature: string;
+  raw: string;
+  issuedAt?: number;
+  expiresAt?: number;
+  isExpired?: boolean;
+  expiresInText?: string;
+}
+
+export interface TokenFinding {
+  id: string;
+  source: 'cookie' | 'localStorage' | 'sessionStorage' | 'network';
+  location: string;
+  kind: 'jwt' | 'bearer' | 'csrf' | 'api-key' | 'session-token';
+  value: string;
+  preview: string;
+  jwt?: DecodedJwt;
+}
+
+export interface CopiSessionBundle {
+  format: 'copi-session-bundle';
+  version: 1;
+  exportedAt: string;
+  origin: string;
+  domain: string;
+  cookies: CookieItem[];
+  localStorage: Record<string, string>;
+  sessionStorage: Record<string, string>;
+}
+
+export interface EncryptedCopiPayload {
+  format: 'copi-encrypted-bundle';
+  version: 1;
+  alg: 'AES-256-GCM';
+  kdf: 'PBKDF2-SHA256';
+  iterations: number;
+  salt: string;
+  iv: string;
+  ciphertext: string;
+}
+
+export interface CopiSettings {
+  theme: 'dark' | 'light';
+  autoAttachDomains: string[];
+  watcherEnabled: boolean;
+  networkEnabled: boolean;
+  consoleEnabled: boolean;
+}

@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Copi (Cookie Pookie) — Local Test Playground</title>
+  <link rel="icon" type="image/svg+xml" href="/brand/logo/copi-symbol-small.svg" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 16px 80px;
+      background: #0b0c10;
+      color: #eef0f6;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+    }
+    .wrap { max-width: 820px; margin: 0 auto; }
+    h1 {
+      margin: 0 0 6px;
+      color: #f5a65b;
+    }
+    p { color: #9ea6ba; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 16px; }
+    button, a.btn {
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: #171a24;
+      color: #eef0f6;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      text-decoration: none;
+      text-align: center;
+    }
+    button:hover, a.btn:hover { background: #212636; border-color: #f5a65b; }
+    button.primary {
+      background: linear-gradient(135deg, #f5a65b 0%, #f472b6 100%);
+      color: #111;
+      border: none;
+    }
+    pre {
+      background: #13151d;
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 12px;
+      overflow: auto;
+      margin-top: 16px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Copi (Cookie Pookie) — Playground</h1>
+    <p>Halaman uji offline untuk mengetes Cookies, Auto-Decode JWT/JSON/Base64, IndexedDB, Cache API, Live Watcher + Stack Trace, Freeze Lock, Network Replay, dan Vault Export/Import.</p>
+
+    <div class="grid">
+      <button class="primary" id="btnSeed">1. Seed Sample Data (JWT, IDB, Cache)</button>
+      <button id="btnMutateCookie">2. Mutate Cookie (Test Watcher / Freeze)</button>
+      <button id="btnMutateStorage">3. Mutate localStorage (Test Freeze)</button>
+      <button id="btnFetch">4. Trigger fetch() + Bearer JWT</button>
+      <button id="btnXhr">5. Trigger XHR POST</button>
+      <a class="btn" href="/dist/bookmarklet/bookmarklet.html" target="_blank">Buka Bookmarklet Generator</a>
+    </div>
+
+    <pre id="log">Siap. Copi standalone akan otomatis dimuat di halaman ini…</pre>
+  </div>
+
+  <script>
+    const logEl = document.getElementById('log');
+    const log = (msg) => {
+      logEl.textContent = `[${new Date().toLocaleTimeString()}] ${msg}\n` + logEl.textContent;
+    };
+
+    function makeFakeJwt(payloadObj) {
+      const b64 = (obj) => btoa(JSON.stringify(obj)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+      return `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64(payloadObj)}.fake_signature_demo_12345`;
+    }
+
+    async function seedAll() {
+      const now = Math.floor(Date.now() / 1000);
+      const validJwt = makeFakeJwt({ sub: 'pookie_01', role: 'admin', iat: now - 60, exp: now + 7200 });
+      const expiredJwt = makeFakeJwt({ sub: 'old_user', role: 'guest', iat: now - 9000, exp: now - 300 });
+
+      document.cookie = `auth_jwt=${validJwt}; path=/; SameSite=Lax`;
+      document.cookie = `legacy_token=${expiredJwt}; path=/; SameSite=Lax`;
+      document.cookie = `csrf_token=csrf_9f8a7b6c5d4e3f2a; path=/`;
+      document.cookie = `prefs=${encodeURIComponent(JSON.stringify({ theme: 'obsidian', beta: true }))}; path=/`;
+
+      localStorage.setItem('user_profile', JSON.stringify({ id: 42, handle: 'cookie_pookie', tier: 'op' }));
+      localStorage.setItem('api_key_demo', 'pk_demo_998877665544332211');
+      localStorage.setItem('b64_payload', btoa(JSON.stringify({ secretNote: 'Decoded from Base64!' })));
+      sessionStorage.setItem('active_flow', 'checkout_step_2');
+      sessionStorage.setItem('ephemeral_jwt', validJwt);
+
+      // Seed IndexedDB
+      const openReq = indexedDB.open('copi_demo_db', 1);
+      openReq.onupgradeneeded = () => {
+        const db = openReq.result;
+        if (!db.objectStoreNames.contains('accounts')) {
+          db.createObjectStore('accounts', { keyPath: 'id' });
+        }
+      };
+      openReq.onsuccess = () => {
+        const db = openReq.result;
+        const tx = db.transaction('accounts', 'readwrite');
+        tx.objectStore('accounts').put({ id: 'acc-1', name: 'Main Pookie', active: true });
+        tx.objectStore('accounts').put({ id: 'acc-2', name: 'Alt Tester', active: false });
+        db.close();
+      };
+
+      // Seed Cache API
+      if ('caches' in window) {
+        const c = await caches.open('copi-demo-cache');
+        await c.put('/cached-config.json', new Response(JSON.stringify({ cached: true }), {
+          headers: { 'Content-Type': 'application/json', 'Content-Length': '15' }
+        }));
+      }
+
+      log('Sample Cookies, JWTs, localStorage, sessionStorage, IndexedDB & Cache API berhasil dibuat.');
+    }
+
+    document.getElementById('btnSeed').onclick = seedAll;
+
+    document.getElementById('btnMutateCookie').onclick = function mutateDemoCookie() {
+      const val = 'mutated_' + Math.floor(Math.random() * 9999);
+      document.cookie = `csrf_token=${val}; path=/`;
+      log(`Menulis document.cookie csrf_token=${val} (cek tab Watcher & coba Freeze csrf_token!)`);
+    };
+
+    document.getElementById('btnMutateStorage').onclick = function mutateDemoStorage() {
+      const val = JSON.stringify({ updatedAt: Date.now(), clicks: Math.floor(Math.random() * 100) });
+      localStorage.setItem('user_profile', val);
+      log(`Menulis localStorage["user_profile"] = ${val}`);
+    };
+
+    document.getElementById('btnFetch').onclick = async () => {
+      const now = Math.floor(Date.now() / 1000);
+      const jwt = makeFakeJwt({ sub: 'fetch_client', exp: now + 3600 });
+      const res = await fetch('/api/ping', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${jwt}`,
+          'X-CSRF-Token': 'csrf_from_fetch_123456',
+        },
+        body: JSON.stringify({ hello: 'cookie pookie' }),
+      });
+      const json = await res.json();
+      log('fetch /api/ping => ' + JSON.stringify(json));
+    };
+
+    document.getElementById('btnXhr').onclick = () => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/ping?via=xhr');
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      xhr.setRequestHeader('X-Demo-Header', 'CopiXHR');
+      xhr.onload = () => log('XHR /api/ping => ' + xhr.responseText);
+      xhr.send(JSON.stringify({ source: 'xhr-demo' }));
+    };
+
+    // Seed once on first load, then load Copi standalone
+    seedAll().finally(() => {
+      const s = document.createElement('script');
+      s.src = '/dist/standalone/copi.min.js';
+      document.body.appendChild(s);
+    });
+  </script>
+</body>
+</html>
