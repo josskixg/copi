@@ -18,7 +18,7 @@ function parseDocumentCookiesMap(rawCookieString: string): Map<string, string> {
   return map;
 }
 
-function parseCookieAssignment(assignment: string): { name: string; value: string; isDeleting: boolean } {
+export function parseCookieAssignment(assignment: string): { name: string; value: string; isDeleting: boolean } {
   const parts = assignment.split(';').map((p) => p.trim());
   const first = parts[0] ?? '';
   const eq = first.indexOf('=');
@@ -46,7 +46,16 @@ function captureCallerStack(): { stack: string; caller: string } {
     .split('\n')
     .slice(1)
     .map((l) => l.trim())
-    .filter((l) => l && !l.includes('captureCallerStack') && !l.includes('CopiWatcher') && !l.includes('__copi'));
+    .filter(
+      (l) =>
+        l &&
+        !l.includes('captureCallerStack') &&
+        !l.includes('CopiWatcher') &&
+        !l.includes('__copi') &&
+        !l.includes('copi.min.js') &&
+        !l.includes('copi.user.js') &&
+        !/\/content\.js:\d+/.test(l),
+    );
   const cleaned = lines.slice(0, 8);
   const top = cleaned[0] ?? 'inline / anonymous';
   return {
@@ -101,6 +110,28 @@ export class CopiWatcher {
     this.emit();
   }
 
+  pushExternalEvent(event: Omit<WatcherEvent, 'id'>): void {
+    if (this.paused && event.action !== 'blocked') return;
+    const evt: WatcherEvent = {
+      ...event,
+      id: makeId(),
+    };
+    this.events = [evt, ...this.events].slice(0, MAX_WATCHER_EVENTS);
+    this.emit();
+  }
+
+  exportEventsJson(): string {
+    return JSON.stringify(
+      {
+        format: 'copi-watcher-log',
+        exportedAt: new Date().toISOString(),
+        events: this.events,
+      },
+      null,
+      2,
+    );
+  }
+
   isInstalled(): boolean {
     return this.installed;
   }
@@ -118,8 +149,14 @@ export class CopiWatcher {
     return this.rules;
   }
 
-  isFrozen(target: WatchTargetType, key: string): boolean {
-    return this.rules.some((r) => r.enabled && r.target === target && r.key === key);
+  isFrozen(target: WatchTargetType, key: string, host?: string): boolean {
+    const activeHost = (host ?? (typeof location !== 'undefined' ? location.hostname : '')).replace(/^\./, '').toLowerCase();
+    return this.rules.some((r) => {
+      if (!r.enabled || r.target !== target || r.key !== key) return false;
+      if (!r.domain || !activeHost) return true;
+      const ruleDom = r.domain.replace(/^\./, '').toLowerCase();
+      return activeHost === ruleDom || activeHost.endsWith(`.${ruleDom}`);
+    });
   }
 
   toggleFreeze(target: WatchTargetType, key: string, currentValue: string | null, domain?: string): FreezeRule {
@@ -322,6 +359,7 @@ export class CopiWatcher {
           return origClear.call(this);
         }
         // Preserve frozen keys + internal copi keys across clear()
+        const beforeCount = this.length;
         const preserved: Array<[string, string]> = [];
         for (let i = 0; i < this.length; i++) {
           const k = this.key(i);
@@ -335,7 +373,7 @@ export class CopiWatcher {
         for (const [k, v] of preserved) {
           origSet.call(this, k, v);
         }
-        self.pushEvent(target, 'clear', '(all)', `${this.length} kept`, null);
+        self.pushEvent(target, 'clear', '(all)', `${beforeCount} items`, `${preserved.length} kept`);
       };
     }
 

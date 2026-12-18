@@ -3,11 +3,17 @@ import {
   exportCookieHeader,
   exportCurlSnippet,
   exportEditThisCookieJson,
+  exportGoNetHttpSnippet,
   exportNetscapeCookiesTxt,
+  exportPlaywrightSnippet,
+  exportPowerShellSnippet,
+  exportPuppeteerSnippet,
   exportPythonRequestsSnippet,
   exportSessionBundle,
+  parseCurlCommand,
   parseImportText,
 } from '../src/core/formats';
+import { matchMockRule } from '../src/core/network';
 import type { CookieItem } from '../src/types';
 
 const SAMPLE_COOKIES: CookieItem[] = [
@@ -83,5 +89,54 @@ describe('export and import formats', () => {
     expect(parsed.kind).toBe('cookie-header');
     expect(parsed.cookies).toHaveLength(2);
     expect(parsed.cookies[1].value).toBe('dark');
+  });
+
+  test('exports Playwright, Puppeteer, Go, and PowerShell snippets', () => {
+    expect(exportPlaywrightSnippet(SAMPLE_COOKIES)).toContain('context.addCookies');
+    expect(exportPuppeteerSnippet(SAMPLE_COOKIES, 'https://example.com')).toContain('page.setCookie');
+    expect(exportGoNetHttpSnippet(SAMPLE_COOKIES, 'https://example.com')).toContain('http.NewRequest');
+    expect(exportPowerShellSnippet(SAMPLE_COOKIES, 'https://example.com')).toContain('Invoke-WebRequest');
+  });
+
+  test('parses full cURL command into method, url, headers, body, and cookies', () => {
+    const cmd = `curl -X POST 'https://api.example.com/v1/profile' \\\n  -H 'Authorization: Bearer tok123' \\\n  -H 'Cookie: sid=xyz; theme=light' \\\n  --data-raw '{"hello":"world"}'`;
+    const parsed = parseCurlCommand(cmd);
+    expect(parsed).not.toBeNull();
+    expect(parsed!.method).toBe('POST');
+    expect(parsed!.url).toBe('https://api.example.com/v1/profile');
+    expect(parsed!.headers.Authorization).toBe('Bearer tok123');
+    expect(parsed!.body).toBe('{"hello":"world"}');
+    expect(parsed!.cookies).toHaveLength(2);
+    expect(parsed!.cookies[0].domain).toBe('api.example.com');
+
+    const viaAuto = parseImportText(cmd);
+    expect(viaAuto.kind).toBe('curl');
+    expect(viaAuto.cookies).toHaveLength(2);
+
+    // Round-trip escaped single quotes produced by exportCurlSnippet
+    const quotedCookies: CookieItem[] = [
+      { name: 'note', value: "it's ok", domain: 'example.com', path: '/' },
+    ];
+    const exported = exportCurlSnippet(quotedCookies, 'https://example.com/item');
+    const reparsed = parseCurlCommand(exported);
+    expect(reparsed).not.toBeNull();
+    expect(reparsed!.cookies[0].value).toBe("it's ok");
+  });
+
+  test('matches network mock/block rules cleanly', () => {
+    const rules = [
+      {
+        id: 'm1',
+        enabled: true,
+        method: 'POST',
+        urlPattern: '/api/ping',
+        action: 'mock' as const,
+        status: 201,
+        contentType: 'application/json',
+        responseBody: '{}',
+      },
+    ];
+    expect(matchMockRule(rules, 'POST', 'https://x.test/api/ping')?.id).toBe('m1');
+    expect(matchMockRule(rules, 'GET', 'https://x.test/api/ping')).toBeNull();
   });
 });

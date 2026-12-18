@@ -1,7 +1,7 @@
 export const COPI_STYLES = /* css */ `
 :host {
   all: initial;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  font-family: "Google Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
   font-size: 13px;
   line-height: 1.45;
   color-scheme: dark;
@@ -11,122 +11,219 @@ export const COPI_STYLES = /* css */ `
   box-sizing: border-box;
 }
 
+/* Material 3 Warm Seed Palette (Caramel / Espresso) — Dark Mode */
 .copi-root {
-  --bg-0: #0c0d11;
-  --bg-1: #12141b;
-  --bg-2: #181b24;
-  --bg-3: #202431;
-  --border: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.16);
-  --text-0: #f3f4f8;
-  --text-1: #b8bfd0;
-  --text-2: #7b849b;
-  --accent: #f5a65b;
-  --accent-soft: rgba(245, 166, 91, 0.14);
-  --accent-2: #f472b6;
-  --accent-grad: linear-gradient(135deg, #f5a65b 0%, #f472b6 100%);
-  --green: #34d399;
-  --green-soft: rgba(52, 211, 153, 0.14);
-  --amber: #fbbf24;
-  --amber-soft: rgba(251, 191, 36, 0.14);
-  --red: #fb7185;
-  --red-soft: rgba(251, 113, 133, 0.15);
-  --sky: #38bdf8;
-  --sky-soft: rgba(56, 189, 248, 0.14);
-  --violet: #a78bfa;
-  --violet-soft: rgba(167, 139, 250, 0.15);
-  --shadow: 0 20px 60px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
-  --mono: ui-monospace, "JetBrains Mono", "Fira Code", SFMono-Regular, Menlo, Consolas, monospace;
-  --radius: 12px;
-  --radius-sm: 8px;
-  color: var(--text-0);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  --md-surface: #141311;
+  --md-surface-dim: #100f0d;
+  --md-surface-container-lowest: #0e0d0b;
+  --md-surface-container-low: #1d1b18;
+  --md-surface-container: #211f1c;
+  --md-surface-container-high: #2b2824;
+  --md-surface-container-highest: #36332e;
+
+  --md-on-surface: #e8e1d9;
+  --md-on-surface-variant: #d7cec2;
+  --md-on-surface-muted: #a1978b;
+
+  --md-outline: #948a7e;
+  --md-outline-variant: #4a433b;
+
+  --md-primary: #ffb96e;
+  --md-on-primary: #4a2800;
+  --md-primary-container: #683b00;
+  --md-on-primary-container: #ffddba;
+
+  --md-secondary-container: #55422d;
+  --md-on-secondary-container: #fcddc0;
+
+  --md-tertiary: #a6d496;
+  --md-tertiary-container: #2f4628;
+  --md-on-tertiary-container: #cbeec0;
+
+  --md-info: #94ccf8;
+  --md-info-container: #1f3c55;
+  --md-on-info-container: #cee5ff;
+
+  --md-error: #ffb4ab;
+  --md-error-container: #5c1a17;
+  --md-on-error-container: #ffdad6;
+
+  --md-state-hover: rgba(255, 255, 255, 0.08);
+  --md-state-pressed: rgba(255, 255, 255, 0.12);
+  --md-ring: rgba(255, 255, 255, 0.09);
+
+  --md-elevation-3:
+    0 12px 32px rgba(0, 0, 0, 0.48),
+    0 4px 12px rgba(0, 0, 0, 0.28),
+    0 0 0 1px var(--md-ring);
+  --md-elevation-2:
+    0 6px 16px rgba(0, 0, 0, 0.36),
+    0 2px 6px rgba(0, 0, 0, 0.24),
+    0 0 0 1px var(--md-ring);
+
+  --md-mono: ui-monospace, "Cascadia Code", SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* M3 Shape Scale */
+  --shape-xs: 6px;
+  --shape-sm: 10px;
+  --shape-md: 12px;
+  --shape-lg: 16px;
+  --shape-xl: 24px;
+  --shape-full: 9999px;
+
+  color: var(--md-on-surface);
+  font-family: "Google Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
   font-size: 13px;
+  -webkit-font-smoothing: antialiased;
 }
 
+/* Material 3 Warm Seed Palette — Light Mode */
 .copi-root[data-theme="light"] {
   color-scheme: light;
-  --bg-0: #faf8f5;
-  --bg-1: #ffffff;
-  --bg-2: #f3efe9;
-  --bg-3: #e8e1d7;
-  --border: rgba(27, 24, 23, 0.1);
-  --border-strong: rgba(27, 24, 23, 0.2);
-  --text-0: #1b1817;
-  --text-1: #4d4540;
-  --text-2: #7e736c;
-  --accent: #c96a1c;
-  --accent-soft: rgba(201, 106, 28, 0.12);
-  --accent-2: #db2777;
-  --accent-grad: linear-gradient(135deg, #d97706 0%, #db2777 100%);
-  --green: #059669;
-  --green-soft: rgba(5, 150, 105, 0.12);
-  --amber: #b45309;
-  --amber-soft: rgba(180, 83, 9, 0.12);
-  --red: #e11d48;
-  --red-soft: rgba(225, 29, 72, 0.12);
-  --sky: #0284c7;
-  --sky-soft: rgba(2, 132, 199, 0.12);
-  --violet: #7c3aed;
-  --violet-soft: rgba(124, 58, 237, 0.12);
-  --shadow: 0 20px 55px rgba(27, 24, 23, 0.2), 0 0 0 1px rgba(27, 24, 23, 0.1);
+  --md-surface: #fff8f3;
+  --md-surface-dim: #e1d8d0;
+  --md-surface-container-lowest: #ffffff;
+  --md-surface-container-low: #faf2ec;
+  --md-surface-container: #f4ece5;
+  --md-surface-container-high: #eee6df;
+  --md-surface-container-highest: #e8e0d9;
+
+  --md-on-surface: #1f1b16;
+  --md-on-surface-variant: #4f4539;
+  --md-on-surface-muted: #6f6559;
+
+  --md-outline: #807569;
+  --md-outline-variant: #d3c4b5;
+
+  --md-primary: #8b5000;
+  --md-on-primary: #ffffff;
+  --md-primary-container: #ffddba;
+  --md-on-primary-container: #2c1600;
+
+  --md-secondary-container: #f6dec5;
+  --md-on-secondary-container: #261909;
+
+  --md-tertiary: #2e6b27;
+  --md-tertiary-container: #cfeec1;
+  --md-on-tertiary-container: #0b2007;
+
+  --md-info: #155c8d;
+  --md-info-container: #d0e5fa;
+  --md-on-info-container: #072036;
+
+  --md-error: #ba1a1a;
+  --md-error-container: #ffdad6;
+  --md-on-error-container: #410002;
+
+  --md-state-hover: rgba(0, 0, 0, 0.06);
+  --md-state-pressed: rgba(0, 0, 0, 0.1);
+  --md-ring: rgba(0, 0, 0, 0.08);
+
+  --md-elevation-3:
+    0 12px 32px rgba(0, 0, 0, 0.16),
+    0 4px 10px rgba(0, 0, 0, 0.08),
+    0 0 0 1px rgba(0, 0, 0, 0.08);
+  --md-elevation-2:
+    0 4px 14px rgba(0, 0, 0, 0.12),
+    0 1px 3px rgba(0, 0, 0, 0.08),
+    0 0 0 1px rgba(0, 0, 0, 0.06);
 }
 
-/* Floating Action Bubble (FAB) */
+/* Browser surfaces: selection, caret, focus, scrollbars */
+.copi-root ::selection {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+}
+
+.copi-root :focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: 2px;
+}
+
+.copi-root ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.copi-root ::-webkit-scrollbar-track {
+  background: transparent;
+}
+.copi-root ::-webkit-scrollbar-thumb {
+  background: var(--md-outline-variant);
+  border-radius: var(--shape-full);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+@media (hover: hover) {
+  .copi-root ::-webkit-scrollbar-thumb:hover {
+    background: var(--md-outline);
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+}
+
+/* M3 Extended / Standard FAB */
 .copi-fab {
   position: fixed;
   z-index: 2147483646;
-  width: 48px;
-  height: 48px;
-  border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: var(--bg-1);
-  color: var(--accent);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(245, 166, 91, 0.28);
+  width: 56px;
+  height: 56px;
+  border-radius: var(--shape-lg);
+  border: 1px solid transparent;
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+  box-shadow: var(--md-elevation-2);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: grab;
   user-select: none;
   touch-action: none;
-  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 140ms cubic-bezier(0.2, 0, 0, 1), box-shadow 140ms ease, background-color 140ms ease;
 }
-.copi-fab:hover {
-  transform: scale(1.06);
-  box-shadow: 0 12px 32px rgba(245, 166, 91, 0.28), 0 0 0 1px rgba(245, 166, 91, 0.55);
+@media (hover: hover) {
+  .copi-fab:hover {
+    box-shadow: var(--md-elevation-3);
+    filter: brightness(1.04);
+  }
 }
-.copi-fab:active { cursor: grabbing; transform: scale(0.96); }
+.copi-fab:active {
+  cursor: grabbing;
+  transform: scale(0.95);
+}
 .copi-fab-badge {
   position: absolute;
-  top: -5px;
-  right: -5px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 99px;
-  background: var(--accent-grad);
-  color: #111;
-  font-size: 10px;
-  font-weight: 800;
+  top: -4px;
+  right: -4px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--shape-full);
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
   display: flex;
   align-items: center;
   justify-content: center;
+  box-shadow: 0 0 0 2px var(--md-surface);
 }
 
-/* Main Panel Shell */
+/* Main Panel Surface */
 .copi-panel {
   position: fixed;
   z-index: 2147483647;
   display: flex;
   flex-direction: column;
-  background: var(--bg-0);
-  color: var(--text-0);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
+  background: var(--md-surface);
+  color: var(--md-on-surface);
+  border: 1px solid transparent;
+  border-radius: var(--shape-xl);
+  box-shadow: var(--md-elevation-3);
   overflow: hidden;
   min-width: 320px;
-  min-height: 260px;
+  min-height: 280px;
 }
 
 .copi-panel.mode-full {
@@ -145,10 +242,7 @@ export const COPI_STYLES = /* css */ `
   bottom: 0 !important;
   top: auto !important;
   width: 100vw !important;
-  border-radius: 14px 14px 0 0;
-  border-left: none;
-  border-right: none;
-  border-bottom: none;
+  border-radius: 28px 28px 0 0;
 }
 
 .copi-panel.dock-right {
@@ -157,20 +251,49 @@ export const COPI_STYLES = /* css */ `
   bottom: 0 !important;
   left: auto !important;
   height: 100vh !important;
-  border-radius: 14px 0 0 14px;
-  border-top: none;
-  border-right: none;
-  border-bottom: none;
+  border-radius: 24px 0 0 24px;
 }
 
-/* Header */
+/* Sheet drag handle area (mobile / bottom dock — resizable vertically) */
+.copi-sheet-handle-bar {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 22px;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  flex-shrink: 0;
+  background: var(--md-surface-container-low);
+  -webkit-tap-highlight-color: transparent;
+}
+.copi-sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: var(--shape-full);
+  background: var(--md-outline);
+  opacity: 0.7;
+}
+.copi-panel.dock-bottom .copi-sheet-handle-bar {
+  display: flex;
+}
+.copi-mobile-size-btn {
+  display: none;
+}
+.copi-panel.dock-bottom .copi-mobile-size-btn {
+  display: inline-flex;
+}
+
+/* M3 Small Top App Bar */
 .copi-header {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
-  background: var(--bg-1);
-  border-bottom: 1px solid var(--border);
+  min-height: 52px;
+  padding: 8px 12px 8px 16px;
+  background: var(--md-surface-container-low);
+  border-bottom: 1px solid var(--md-outline-variant);
   user-select: none;
   flex-shrink: 0;
 }
@@ -179,73 +302,118 @@ export const COPI_STYLES = /* css */ `
 .copi-brand {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  gap: 10px;
   flex-shrink: 0;
 }
 .copi-brand-title {
-  color: var(--accent);
-  font-size: 14px;
-  font-weight: 800;
+  color: var(--md-on-surface);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0;
 }
 .copi-cap-pill {
-  font-size: 10px;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 99px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  border: 1px solid rgba(245, 166, 91, 0.25);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: var(--shape-full);
+  background: var(--md-surface-container-highest);
+  color: var(--md-on-surface-variant);
   white-space: nowrap;
 }
 .copi-cap-pill.god {
-  background: var(--green-soft);
-  color: var(--green);
-  border-color: rgba(52, 211, 153, 0.3);
+  background: var(--md-tertiary-container);
+  color: var(--md-on-tertiary-container);
 }
 
 .copi-header-spacer { flex: 1; }
 
+/* M3 Segmented Dock Control */
+.copi-segmented {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--md-outline-variant);
+  border-radius: var(--shape-full);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.copi-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border: none;
+  border-right: 1px solid var(--md-outline-variant);
+  background: transparent;
+  color: var(--md-on-surface-variant);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.copi-seg-btn:last-child { border-right: none; }
+@media (hover: hover) {
+  .copi-seg-btn:hover:not(.active) {
+    background: var(--md-state-hover);
+    color: var(--md-on-surface);
+  }
+}
+.copi-seg-btn.active {
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+  font-weight: 600;
+}
+
+/* M3 Standard Icon / Text-Icon Button */
 .copi-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  height: 28px;
-  min-width: 28px;
-  padding: 0 7px;
-  border-radius: 7px;
+  gap: 6px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0 8px;
+  border-radius: var(--shape-full);
   border: 1px solid transparent;
   background: transparent;
-  color: var(--text-1);
+  color: var(--md-on-surface-variant);
   cursor: pointer;
+  font-family: inherit;
   font-size: 12px;
-  font-weight: 600;
-  transition: background 0.12s, color 0.12s, border-color 0.12s;
+  font-weight: 500;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 120ms ease, color 120ms ease;
 }
-.copi-icon-btn:hover {
-  background: var(--bg-2);
-  color: var(--text-0);
-  border-color: var(--border);
+@media (hover: hover) {
+  .copi-icon-btn:hover {
+    background: var(--md-state-hover);
+    color: var(--md-on-surface);
+  }
 }
+.copi-icon-btn:active { background: var(--md-state-pressed); }
 .copi-icon-btn.active {
-  background: var(--accent-soft);
-  color: var(--accent);
-  border-color: rgba(245, 166, 91, 0.3);
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+  padding: 0 12px;
 }
 
-/* Tab Bar */
+/* M3 Navigation Pill Tabs */
 .copi-tabs {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 6px 10px;
-  background: var(--bg-1);
-  border-bottom: 1px solid var(--border);
+  padding: 6px 12px;
+  background: var(--md-surface-container-low);
+  border-bottom: 1px solid var(--md-outline-variant);
   overflow-x: auto;
+  overscroll-behavior: contain;
   scrollbar-width: none;
   flex-shrink: 0;
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 20px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 20px), transparent 100%);
 }
 .copi-tabs::-webkit-scrollbar { display: none; }
 
@@ -253,195 +421,266 @@ export const COPI_STYLES = /* css */ `
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
-  border-radius: 8px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--shape-full);
   border: 1px solid transparent;
   background: transparent;
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 600;
+  color: var(--md-on-surface-variant);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.12s;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 120ms ease, color 120ms ease;
 }
-.copi-tab:hover {
-  color: var(--text-0);
-  background: var(--bg-2);
+@media (hover: hover) {
+  .copi-tab:hover:not(.active) {
+    background: var(--md-state-hover);
+    color: var(--md-on-surface);
+  }
 }
 .copi-tab.active {
-  color: var(--text-0);
-  background: var(--bg-2);
-  border-color: rgba(245, 166, 91, 0.35);
-  box-shadow: inset 0 -2px 0 var(--accent);
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+  font-weight: 600;
 }
 .copi-tab-count {
-  font-size: 10px;
-  font-family: var(--mono);
-  padding: 1px 5px;
-  border-radius: 99px;
-  background: var(--bg-3);
-  color: var(--text-1);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: var(--shape-full);
+  background: var(--md-surface-container-highest);
+  color: var(--md-on-surface-variant);
 }
 .copi-tab.active .copi-tab-count {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--md-primary);
+  color: var(--md-on-primary);
 }
 
-/* Body & Split Pane */
+/* Body & Toolbar */
 .copi-body {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  background: var(--md-surface);
 }
 
 .copi-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 8px 10px;
-  background: var(--bg-0);
-  border-bottom: 1px solid var(--border);
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--md-surface);
+  border-bottom: 1px solid var(--md-outline-variant);
   flex-shrink: 0;
 }
 
+/* M3 Outlined Inputs (3:1 contrast outline) */
 .copi-input, .copi-select, .copi-textarea {
-  background: var(--bg-2);
-  color: var(--text-0);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 6px 9px;
-  font-size: 12px;
+  background: var(--md-surface-container-lowest);
+  color: var(--md-on-surface);
+  border: 1px solid var(--md-outline);
+  border-radius: var(--shape-sm);
+  padding: 7px 12px;
+  font-size: 12.5px;
   font-family: inherit;
+  caret-color: var(--md-primary);
   outline: none;
-  transition: border-color 0.12s;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.copi-input::placeholder, .copi-textarea::placeholder {
+  color: var(--md-on-surface-muted);
 }
 .copi-input:focus, .copi-select:focus, .copi-textarea:focus {
-  border-color: var(--accent);
+  border-color: var(--md-primary);
+  box-shadow: 0 0 0 1px var(--md-primary);
 }
 .copi-textarea {
-  font-family: var(--mono);
-  font-size: 11.5px;
+  font-family: var(--md-mono);
+  font-size: 12px;
   resize: vertical;
   width: 100%;
-  min-height: 84px;
+  min-height: 88px;
 }
 .copi-search {
   flex: 1;
-  min-width: 140px;
+  min-width: 150px;
+  border-radius: var(--shape-full);
+  padding-inline: 14px;
+  background: var(--md-surface-container-high);
+  border-color: transparent;
+}
+.copi-search:focus {
+  background: var(--md-surface-container-lowest);
+  border-color: var(--md-primary);
 }
 
-/* Buttons */
+/* M3 Buttons (Filled / Tonal / Outlined / Error Tonal) */
 .copi-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--bg-2);
-  color: var(--text-0);
-  font-size: 12px;
-  font-weight: 600;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: var(--shape-full);
+  border: 1px solid var(--md-outline-variant);
+  background: transparent;
+  color: var(--md-on-surface);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.12s;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 120ms ease, filter 120ms ease, border-color 120ms ease;
 }
-.copi-btn:hover { background: var(--bg-3); border-color: var(--border-strong); }
-.copi-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.copi-btn.primary {
-  background: var(--accent-grad);
-  color: #111;
-  border-color: transparent;
-  font-weight: 700;
+.copi-btn:has(> svg:first-child:not(:last-child)) {
+  padding-inline-start: 12px;
+  padding-inline-end: 16px;
 }
-.copi-btn.primary:hover { filter: brightness(1.06); }
-.copi-btn.danger {
-  background: var(--red-soft);
-  color: var(--red);
-  border-color: rgba(251, 113, 133, 0.3);
+@media (hover: hover) {
+  .copi-btn:hover:not(:disabled) {
+    background: var(--md-state-hover);
+    border-color: var(--md-outline);
+  }
 }
-.copi-btn.danger:hover { background: rgba(251, 113, 133, 0.24); }
-.copi-btn.sm { padding: 4px 8px; font-size: 11px; border-radius: 6px; }
+.copi-btn:active:not(:disabled) { filter: brightness(0.95); }
+.copi-btn:disabled { opacity: 0.38; cursor: not-allowed; }
 
-/* Badges */
+.copi-btn.primary {
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  border-color: transparent;
+  font-weight: 600;
+}
+@media (hover: hover) {
+  .copi-btn.primary:hover:not(:disabled) {
+    background: var(--md-primary);
+    filter: brightness(1.06);
+  }
+}
+
+.copi-btn.danger {
+  background: var(--md-error-container);
+  color: var(--md-on-error-container);
+  border-color: transparent;
+  font-weight: 600;
+}
+@media (hover: hover) {
+  .copi-btn.danger:hover:not(:disabled) {
+    background: var(--md-error-container);
+    filter: brightness(1.08);
+  }
+}
+
+.copi-btn.sm {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 11.5px;
+}
+.copi-btn.sm:has(> svg:first-child:not(:last-child)) {
+  padding-inline-start: 9px;
+  padding-inline-end: 12px;
+}
+
+/* M3 Assist / Status Chips */
 .copi-badge {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 1px 6px;
-  border-radius: 5px;
-  font-size: 10px;
-  font-weight: 700;
-  font-family: var(--mono);
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--shape-xs);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
   white-space: nowrap;
 }
-.copi-badge.amber { background: var(--amber-soft); color: var(--amber); }
-.copi-badge.green { background: var(--green-soft); color: var(--green); }
-.copi-badge.red { background: var(--red-soft); color: var(--red); }
-.copi-badge.sky { background: var(--sky-soft); color: var(--sky); }
-.copi-badge.violet { background: var(--violet-soft); color: var(--violet); }
-.copi-badge.muted { background: var(--bg-3); color: var(--text-2); }
+.copi-badge.amber { background: var(--md-primary-container); color: var(--md-on-primary-container); }
+.copi-badge.green { background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); }
+.copi-badge.red { background: var(--md-error-container); color: var(--md-on-error-container); }
+.copi-badge.sky { background: var(--md-info-container); color: var(--md-on-info-container); }
+.copi-badge.violet { background: var(--md-secondary-container); color: var(--md-on-secondary-container); }
+.copi-badge.muted { background: var(--md-surface-container-highest); color: var(--md-on-surface-variant); }
 
-/* Split View */
+/* Master–Detail Split View */
 .copi-split {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(250px, 1.15fr) minmax(260px, 1fr);
+  grid-template-columns: minmax(250px, 1.1fr) minmax(270px, 1fr);
   overflow: hidden;
 }
 .copi-list-pane {
   overflow-y: auto;
-  border-right: 1px solid var(--border);
-  padding: 6px;
+  overscroll-behavior: contain;
+  border-right: 1px solid var(--md-outline-variant);
+  padding: 8px;
+  background: var(--md-surface);
 }
 .copi-detail-pane {
   overflow-y: auto;
-  padding: 10px 12px;
-  background: var(--bg-1);
+  overscroll-behavior: contain;
+  padding: 12px 14px;
+  background: var(--md-surface-container-low);
 }
 
-/* Rows / Cards */
+/* List Rows — clean M3 list items */
 .copi-row {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  border-radius: var(--shape-md);
   border: 1px solid transparent;
   cursor: pointer;
   margin-bottom: 4px;
-  transition: background 0.1s, border-color 0.1s;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 110ms ease, border-color 110ms ease;
 }
-.copi-row:hover { background: var(--bg-2); }
+@media (hover: hover) {
+  .copi-row:hover:not(.selected) {
+    background: var(--md-state-hover);
+  }
+}
 .copi-row.selected {
-  background: var(--bg-2);
-  border-color: rgba(245, 166, 91, 0.45);
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+}
+.copi-row.selected .copi-row-val {
+  color: var(--md-on-secondary-container);
+  opacity: 0.78;
 }
 .copi-row-top {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 .copi-row-name {
-  font-family: var(--mono);
-  font-weight: 700;
-  font-size: 12px;
-  color: var(--text-0);
+  font-family: var(--md-mono);
+  font-weight: 600;
+  font-size: 12.5px;
+  color: var(--md-on-surface);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.copi-row.selected .copi-row-name {
+  color: var(--md-on-secondary-container);
+}
 .copi-row-val {
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--text-2);
+  font-family: var(--md-mono);
+  font-size: 11.5px;
+  color: var(--md-on-surface-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -449,190 +688,255 @@ export const COPI_STYLES = /* css */ `
 .copi-row-badges {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 5px;
   align-items: center;
+  margin-top: 2px;
 }
 
-/* Cards & Code Blocks */
+/* M3 Filled Surface Cards (concentric outer 16px, inner code 8px with 12px padding) */
 .copi-card {
-  background: var(--bg-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 10px;
-  margin-bottom: 10px;
+  background: var(--md-surface-container);
+  border: 1px solid transparent;
+  box-shadow: 0 0 0 1px var(--md-ring);
+  border-radius: var(--shape-lg);
+  padding: 12px;
+  margin-bottom: 12px;
 }
 .copi-card-title {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-2);
-  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--md-on-surface-variant);
+  margin-bottom: 10px;
 }
 .copi-pre {
   margin: 0;
-  padding: 8px 10px;
-  border-radius: 7px;
-  background: var(--bg-0);
-  border: 1px solid var(--border);
-  font-family: var(--mono);
+  padding: 10px 12px;
+  border-radius: var(--shape-sm);
+  background: var(--md-surface-container-lowest);
+  border: 1px solid var(--md-outline-variant);
+  font-family: var(--md-mono);
   font-size: 11.5px;
-  color: var(--text-0);
+  line-height: 1.5;
+  color: var(--md-on-surface);
   white-space: pre-wrap;
   word-break: break-all;
   max-height: 240px;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .copi-kv-grid {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 4px 12px;
-  font-size: 11.5px;
+  gap: 6px 14px;
+  font-size: 12px;
 }
-.copi-kv-key { color: var(--text-2); font-weight: 600; }
-.copi-kv-val { font-family: var(--mono); word-break: break-all; }
+.copi-kv-key {
+  color: var(--md-on-surface-muted);
+  font-weight: 500;
+}
+.copi-kv-val {
+  font-family: var(--md-mono);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  color: var(--md-on-surface);
+}
 
 /* Forms */
 .copi-form-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 10px;
 }
 .copi-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 .copi-field.full { grid-column: 1 / -1; }
 .copi-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--md-on-surface-variant);
 }
 .copi-checks {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 14px;
   padding: 4px 0;
 }
 .copi-check {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
+  gap: 7px;
+  font-size: 12.5px;
   cursor: pointer;
+  color: var(--md-on-surface);
+}
+.copi-check input[type="checkbox"] {
+  accent-color: var(--md-primary);
+  width: 15px;
+  height: 15px;
 }
 
-/* Sub-tabs */
+/* M3 Filter Chip Strip */
 .copi-subtabs {
-  display: flex;
+  display: inline-flex;
+  align-items: center;
   gap: 4px;
-  padding: 4px;
-  background: var(--bg-2);
-  border-radius: var(--radius-sm);
+  padding: 3px;
+  background: var(--md-surface-container-high);
+  border-radius: var(--shape-full);
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  flex-wrap: nowrap;
 }
+.copi-subtabs::-webkit-scrollbar { display: none; }
 .copi-subtab {
-  border: none;
+  border: 1px solid transparent;
   background: transparent;
-  color: var(--text-2);
-  padding: 4px 9px;
-  border-radius: 6px;
+  color: var(--md-on-surface-variant);
+  padding: 4px 10px;
+  border-radius: var(--shape-full);
+  font-family: inherit;
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+@media (hover: hover) {
+  .copi-subtab:hover:not(.active) {
+    background: var(--md-state-hover);
+    color: var(--md-on-surface);
+  }
 }
 .copi-subtab.active {
-  background: var(--bg-0);
-  color: var(--accent);
+  background: var(--md-surface-container-lowest);
+  color: var(--md-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 }
 
-/* Empty & Toast */
+/* Empty State & M3 Snackbar */
 .copi-empty {
-  padding: 28px 16px;
+  padding: 32px 18px;
   text-align: center;
-  color: var(--text-2);
+  color: var(--md-on-surface-muted);
   font-size: 12.5px;
 }
 .copi-toast {
   position: fixed;
-  bottom: 18px;
+  bottom: 20px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 2147483647;
-  padding: 8px 14px;
-  border-radius: 99px;
-  background: var(--bg-3);
-  color: var(--text-0);
-  border: 1px solid var(--accent);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
-  font-size: 12px;
-  font-weight: 600;
+  padding: 10px 18px;
+  border-radius: var(--shape-sm);
+  background: var(--md-on-surface);
+  color: var(--md-surface);
+  box-shadow: var(--md-elevation-2);
+  font-size: 12.5px;
+  font-weight: 500;
   pointer-events: none;
 }
 
-/* Diff styling */
+/* Watcher Diffs */
 .copi-diff-del {
-  background: var(--red-soft);
-  color: var(--red);
-  padding: 3px 6px;
-  border-radius: 5px;
-  font-family: var(--mono);
-  font-size: 11px;
+  background: var(--md-error-container);
+  color: var(--md-on-error-container);
+  padding: 6px 10px;
+  border-radius: var(--shape-sm);
+  font-family: var(--md-mono);
+  font-size: 11.5px;
   word-break: break-all;
 }
 .copi-diff-add {
-  background: var(--green-soft);
-  color: var(--green);
-  padding: 3px 6px;
-  border-radius: 5px;
-  font-family: var(--mono);
-  font-size: 11px;
+  background: var(--md-tertiary-container);
+  color: var(--md-on-tertiary-container);
+  padding: 6px 10px;
+  border-radius: var(--shape-sm);
+  font-family: var(--md-mono);
+  font-size: 11.5px;
   word-break: break-all;
+}
+
+/* Notice banner (non-God Mode) — calm M3 tonal bar */
+.copi-notice {
+  padding: 6px 14px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface-variant);
+  border-bottom: 1px solid var(--md-outline-variant);
 }
 
 /* Console */
 .copi-console-log {
   flex: 1;
   overflow-y: auto;
-  padding: 8px 10px;
-  font-family: var(--mono);
+  overscroll-behavior: contain;
+  padding: 8px 12px;
+  font-family: var(--md-mono);
   font-size: 11.5px;
+  background: var(--md-surface-container-lowest);
 }
 .copi-console-line {
-  padding: 4px 6px;
-  border-bottom: 1px solid var(--border);
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--md-outline-variant);
   white-space: pre-wrap;
   word-break: break-all;
 }
-.copi-console-line.warn { color: var(--amber); background: var(--amber-soft); }
-.copi-console-line.error { color: var(--red); background: var(--red-soft); }
-.copi-console-line.result { color: var(--accent); }
+.copi-console-line.warn {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+  border-radius: var(--shape-xs);
+  margin: 2px 0;
+  border-bottom: none;
+}
+.copi-console-line.error {
+  background: var(--md-error-container);
+  color: var(--md-on-error-container);
+  border-radius: var(--shape-xs);
+  margin: 2px 0;
+  border-bottom: none;
+}
+.copi-console-line.result {
+  color: var(--md-primary);
+}
 .copi-console-input-bar {
   display: flex;
-  gap: 6px;
-  padding: 8px 10px;
-  border-top: 1px solid var(--border);
-  background: var(--bg-1);
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--md-outline-variant);
+  background: var(--md-surface-container-low);
 }
 
-/* Resize handle */
+/* Resize Handle */
 .copi-resize-se {
   position: absolute;
-  right: 2px;
-  bottom: 2px;
-  width: 14px;
-  height: 14px;
+  right: 4px;
+  bottom: 4px;
+  width: 16px;
+  height: 16px;
   cursor: nwse-resize;
   opacity: 0.45;
-  background: radial-gradient(circle at 100% 100%, var(--accent) 2px, transparent 3px);
+  background: radial-gradient(circle at 100% 100%, var(--md-on-surface-muted) 2px, transparent 3px);
+}
+@media (hover: hover) {
+  .copi-resize-se:hover { opacity: 0.85; }
 }
 
-/* Mobile Bottom Sheet (Via Browser & Android) */
+/* Mobile Modal Bottom Sheet (M3 28px top radius — resizable via drag handle or expand button) */
 @media (max-width: 720px) {
   .copi-panel:not(.mode-full) {
     left: 0 !important;
@@ -640,22 +944,194 @@ export const COPI_STYLES = /* css */ `
     bottom: 0 !important;
     top: auto !important;
     width: 100vw !important;
-    height: 82vh !important;
-    border-radius: 16px 16px 0 0 !important;
+    height: var(--copi-sheet-h, 72vh) !important;
+    max-height: 96vh !important;
+    min-height: 220px !important;
+    border-radius: 28px 28px 0 0 !important;
     border-left: none;
     border-right: none;
     border-bottom: none;
   }
+  @supports (height: 100dvh) {
+    .copi-panel:not(.mode-full) {
+      height: var(--copi-sheet-hd, 72dvh) !important;
+      max-height: 96dvh !important;
+    }
+  }
+  .copi-panel:not(.mode-full) .copi-sheet-handle-bar {
+    display: flex;
+  }
+  .copi-panel:not(.mode-full) .copi-mobile-size-btn {
+    display: inline-flex;
+  }
+  .copi-segmented {
+    display: none;
+  }
+  .copi-header {
+    padding: 4px 10px 6px 12px;
+    min-height: 46px;
+    gap: 4px;
+  }
+  .copi-cap-pill {
+    display: none;
+  }
   .copi-split {
     grid-template-columns: 1fr;
-    grid-template-rows: minmax(150px, 46%) 1fr;
+    grid-template-rows: minmax(120px, 42%) 1fr;
   }
   .copi-list-pane {
     border-right: none;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--md-outline-variant);
   }
-  .copi-tab { padding: 8px 11px; font-size: 12.5px; }
-  .copi-btn { padding: 7px 11px; }
+  .copi-tab { height: 34px; padding: 0 11px; }
+  .copi-btn { height: 36px; }
   .copi-form-grid { grid-template-columns: 1fr; }
+}
+
+/* Bulk Action Bar */
+.copi-bulk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+  border-bottom: 1px solid var(--md-outline-variant);
+  flex-shrink: 0;
+}
+
+.copi-row-check {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--md-primary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* Storage / Header Quota Strip & Progress Bar */
+.copi-quota-strip {
+  padding: 8px 14px;
+  background: var(--md-surface-container-low);
+  border-bottom: 1px solid var(--md-outline-variant);
+  flex-shrink: 0;
+}
+.copi-quota-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--md-on-surface-variant);
+  margin-bottom: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.copi-progress {
+  width: 100%;
+  height: 6px;
+  border-radius: var(--shape-full);
+  background: var(--md-surface-container-highest);
+  overflow: hidden;
+}
+.copi-progress-fill {
+  height: 100%;
+  border-radius: var(--shape-full);
+  background: var(--md-primary);
+  transition: width 180ms ease;
+}
+.copi-progress-fill.warn {
+  background: #e2a246;
+}
+.copi-progress-fill.error {
+  background: var(--md-error);
+}
+
+/* Snackbar with Undo Action */
+.copi-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  pointer-events: auto;
+}
+.copi-toast-btn {
+  border: none;
+  background: transparent;
+  color: var(--md-primary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: var(--shape-xs);
+}
+@media (hover: hover) {
+  .copi-toast-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+  }
+}
+
+/* Command Palette Modal (Ctrl+K) */
+.copi-cmd-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 10vh;
+  padding-inline: 14px;
+}
+.copi-cmd-dialog {
+  width: 100%;
+  max-width: 540px;
+  background: var(--md-surface-container-high);
+  border: 1px solid var(--md-outline-variant);
+  border-radius: var(--shape-xl);
+  box-shadow: var(--md-elevation-3);
+  overflow: hidden;
+}
+.copi-cmd-input {
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid var(--md-outline-variant);
+  background: var(--md-surface-container-low);
+  color: var(--md-on-surface);
+  padding: 14px 18px;
+  font-family: inherit;
+  font-size: 14px;
+  outline: none;
+  caret-color: var(--md-primary);
+}
+.copi-cmd-list {
+  max-height: 320px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+}
+.copi-cmd-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: none;
+  border-radius: var(--shape-md);
+  background: transparent;
+  color: var(--md-on-surface);
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.copi-cmd-item.active {
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+}
+.copi-cmd-hint {
+  margin-left: auto;
+  font-size: 11px;
+  font-family: var(--md-mono);
+  color: var(--md-on-surface-muted);
 }
 `;

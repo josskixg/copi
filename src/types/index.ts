@@ -2,6 +2,8 @@ export type RuntimeMode = 'extension' | 'userscript' | 'standalone';
 
 export type SameSiteMode = 'unspecified' | 'no_restriction' | 'lax' | 'strict';
 
+export type AppLocale = 'en' | 'id';
+
 export interface AdapterCapabilities {
   runtime: RuntimeMode;
   canCrossOriginCookies: boolean;
@@ -37,6 +39,7 @@ export interface CookieMutationInput {
   sameSite?: SameSiteMode;
   expirationDate?: number;
   url?: string;
+  storeId?: string;
 }
 
 export interface DomainSummary {
@@ -104,6 +107,7 @@ export interface WatcherEvent {
   after: string | null;
   stack: string;
   caller: string;
+  source?: 'page' | 'extension';
 }
 
 export interface FreezeRule {
@@ -143,6 +147,36 @@ export interface NetworkEntry {
   responseHeaders: Record<string, string>;
   responseBody: string | null;
   error?: string;
+  mocked?: boolean;
+}
+
+export interface MockRule {
+  id: string;
+  enabled: boolean;
+  method: string; // 'ALL' | 'GET' | 'POST' | ...
+  urlPattern: string; // substring or regex when isRegex=true
+  action: 'block' | 'mock';
+  status: number;
+  contentType: string;
+  responseBody: string;
+}
+
+export interface WebSocketFrame {
+  id: string;
+  timestamp: number;
+  url: string;
+  direction: 'open' | 'send' | 'receive' | 'close' | 'error';
+  data: string;
+  size: number;
+}
+
+export interface SnippetItem {
+  id: string;
+  name: string;
+  code: string;
+  autoRunDomain?: string;
+  enabled?: boolean;
+  createdAt: number;
 }
 
 export type ConsoleLevel = 'log' | 'info' | 'warn' | 'error' | 'result';
@@ -176,6 +210,70 @@ export interface TokenFinding {
   jwt?: DecodedJwt;
 }
 
+export type AuditSeverity = 'critical' | 'warn' | 'info';
+
+export interface CookieAuditIssue {
+  id: string;
+  severity: AuditSeverity;
+  code: string;
+  cookieName?: string;
+  domain?: string;
+  title: string;
+  detail: string;
+}
+
+export interface CookieAuditReport {
+  score: number; // 0..100
+  totalCookies: number;
+  httpOnlyCount: number;
+  secureCount: number;
+  headerBytes: number;
+  issues: CookieAuditIssue[];
+}
+
+export interface DiffEntry<T = string> {
+  key: string;
+  status: 'added' | 'removed' | 'changed';
+  before: T | null;
+  after: T | null;
+}
+
+export interface SessionDiffReport {
+  cookies: DiffEntry[];
+  localStorage: DiffEntry[];
+  sessionStorage: DiffEntry[];
+  totalChanges: number;
+}
+
+export interface PickedElementInfo {
+  tag: string;
+  id: string;
+  classes: string[];
+  selector: string;
+  xpath: string;
+  textPreview: string;
+  html: string;
+  rect: { width: number; height: number; x: number; y: number };
+  styles: Record<string, string>;
+}
+
+export interface EnvironmentInfo {
+  url: string;
+  origin: string;
+  userAgent: string;
+  language: string;
+  platform: string;
+  online: boolean;
+  cookieEnabled: boolean;
+  referrer: string;
+  viewport: string;
+  screen: string;
+  dpr: number;
+  storageUsageBytes: number | null;
+  storageQuotaBytes: number | null;
+  serviceWorkers: Array<{ scope: string; scriptURL: string; state: string }>;
+}
+
 export interface CopiSessionBundle {
   format: 'copi-session-bundle';
   version: 1;
@@ -200,7 +298,9 @@ export interface EncryptedCopiPayload {
 
 export interface CopiSettings {
   theme: 'dark' | 'light';
+  locale: AppLocale;
   autoAttachDomains: string[];
+  protectedDomains: string[];
   watcherEnabled: boolean;
   networkEnabled: boolean;
   consoleEnabled: boolean;

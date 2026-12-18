@@ -1,28 +1,49 @@
 import type { JSX } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import type { CopiAdapter } from '../../adapters/types';
+import { auditCookies, estimateCookieHeaderBytes } from '../../core/audit';
 import { decodeJwt } from '../../core/decoders';
+import { exportCookieHeader } from '../../core/formats';
+import type { I18nDict } from '../../core/i18n';
 import type { CookieItem, CookieMutationInput, DomainSummary, FreezeRule, SameSiteMode } from '../../types';
 import { CopyIcon, LockIcon, PlusIcon, RefreshIcon, TrashIcon } from '../icons';
 import { ValueInspector } from './ValueInspector';
 
 interface CookieTabProps {
   adapter: CopiAdapter;
+  dict: I18nDict;
   cookies: CookieItem[];
   domains: DomainSummary[];
   selectedDomain: string;
   currentDomain: string;
   freezeRules: FreezeRule[];
+  protectedDomains: string[];
   searchQuery: string;
   onSearchChange: (q: string) => void;
   onDomainChange: (dom: string) => void;
   onRefresh: () => Promise<void>;
   onToggleFreeze: (cookie: CookieItem) => Promise<void>;
-  onNotify: (msg: string) => void;
+  onToggleProtectDomain: (domain: string) => Promise<void>;
+  onNotify: (msg: string, undo?: { label: string; run: () => Promise<void> }) => void;
   onCopy: (text: string, label?: string) => void;
 }
 
-type CookieFilter = 'all' | 'httpOnly' | 'secure' | 'jwt' | 'frozen';
+type CookieFilter = 'all' | 'httpOnly' | 'secure' | 'jwt' | 'frozen' | 'audit';
+
+function toMutationInput(c: CookieItem, override?: Partial<CookieMutationInput>): CookieMutationInput {
+  return {
+    name: c.name,
+    value: c.value,
+    domain: c.domain,
+    path: c.path,
+    secure: c.secure,
+    httpOnly: c.httpOnly,
+    sameSite: c.sameSite,
+    expirationDate: c.expirationDate,
+    storeId: c.storeId,
+    ...override,
+  };
+}
 
 const EMPTY_FORM: CookieMutationInput = {
   name: '',
@@ -36,21 +57,25 @@ const EMPTY_FORM: CookieMutationInput = {
 
 export function CookieTab({
   adapter,
+  dict,
   cookies,
   domains,
   selectedDomain,
   currentDomain,
   freezeRules,
+  protectedDomains,
   searchQuery,
   onSearchChange,
   onDomainChange,
   onRefresh,
   onToggleFreeze,
+  onToggleProtectDomain,
   onNotify,
   onCopy,
 }: CookieTabProps): JSX.Element {
   const [filter, setFilter] = useState<CookieFilter>('all');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<CookieMutationInput | null>(null);
   const [expHours, setExpHours] = useState<string>('24');
   const [busy, setBusy] = useState(false);
@@ -60,7 +85,24 @@ export function CookieTab({
 
   const cookieId = (c: CookieItem) => `${c.domain}|${c.path}|${c.name}|${c.storeId ?? ''}`;
 
+  const activeDom = selectedDomain && selectedDomain !== '*' ? selectedDomain : currentDomain;
+  const isDomProtected = protectedDomains.some(
+    (p) => p.toLowerCase() === activeDom.replace(/^\./, '').toLowerCase(),
+  );
+
+  const isCookieProtected = (c: CookieItem) => {
+    const clean = c.domain.replace(/^\./, '').toLowerCase();
+    return protectedDomains.some((p) => {
+      const np = p.replace(/^\./, '').toLowerCase();
+      return np !== '' && (clean === np || clean.endsWith(`.${np}`));
+    });
+  };
+
+  const auditReport = useMemo(() => auditCookies(cookies), [cookies]);
+  const headerBytes = useMemo(() => estimateCookieHeaderBytes(cookies), [cookies]);
+
   const filtered = useMemo(() => {
+    if (filter === 'audit') return cookies;
     const q = searchQuery.trim().toLowerCase();
     return cookies.filter((c) => {
       if (filter === 'httpOnly' && !c.httpOnly) return false;
@@ -85,10 +127,24 @@ export function CookieTab({
     return filtered[0];
   }, [filtered, selectedKey]);
 
+  const checkedCookies = useMemo(
+    () => cookies.filter((c) => checkedIds.has(cookieId(c))),
+    [cookies, checkedIds],
+  );
+
+  const toggleChecked = (id: string) => {
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
   const startNew = () => {
     setEditing({
       ...EMPTY_FORM,
-      domain: selectedDomain && selectedDomain !== '*' ? selectedDomain : currentDomain,
+      domain: activeDom,
       secure: typeof location !== 'undefined' && location.protocol === 'https:',
     });
     setExpHours('24');
@@ -113,9 +169,39 @@ export function CookieTab({
     }
   };
 
+  const startClone = (c: CookieItem) => {
+    setEditing({
+      name: `${c.name}_copy`,
+      value: c.value,
+      domain: c.domain,
+      path: c.path || '/',
+      secure: Boolean(c.secure),
+      httpOnly: Boolean(c.httpOnly),
+      sameSite: c.sameSite || 'unspecified',
+      expirationDate: c.expirationDate,
+    });
+    setExpHours(c.expirationDate ? String(Math.max(1, Math.round((c.expirationDate - Date.now() / 1000) / 3600))) : '24');
+  };
+
+  const handleExtendExpiry = async (targets: CookieItem[], days: number) => {
+    setBusy(true);
+    try {
+      const exp = Math.floor(Date.now() / 1000 + days * 86400);
+      for (const c of targets) {
+        await adapter.setCookie(toMutationInput(c, { expirationDate: exp }));
+      }
+      await onRefresh();
+      onNotify(`Extended ${targets.length} cookie(s) by +${days} days.`);
+    } catch (err) {
+      onNotify(`Extend failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSave = async () => {
     if (!editing || !editing.name.trim()) {
-      onNotify('Nama cookie wajib diisi.');
+      onNotify('Cookie name is required.');
       return;
     }
     setBusy(true);
@@ -132,9 +218,9 @@ export function CookieTab({
       });
       setEditing(null);
       await onRefresh();
-      onNotify(`Cookie "${editing.name.trim()}" disimpan.`);
+      onNotify(`Saved "${editing.name.trim()}".`);
     } catch (err) {
-      onNotify(`Gagal simpan: ${err instanceof Error ? err.message : String(err)}`);
+      onNotify(`Save failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -143,28 +229,87 @@ export function CookieTab({
   const handleDelete = async (c: CookieItem) => {
     setBusy(true);
     try {
+      const snapshot = { ...c };
       await adapter.deleteCookie(c);
       await onRefresh();
-      onNotify(`Cookie "${c.name}" dihapus.`);
+      onNotify(`Deleted "${c.name}".`, {
+        label: dict.undo,
+        run: async () => {
+          await adapter.setCookie(toMutationInput(snapshot));
+          await onRefresh();
+          onNotify(`Restored "${snapshot.name}".`);
+        },
+      });
     } catch (err) {
-      onNotify(`Gagal hapus: ${err instanceof Error ? err.message : String(err)}`);
+      onNotify(`Delete failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    const targets = checkedCookies;
+    if (!targets.length) return;
+    setBusy(true);
+    try {
+      const snapshots = targets.map((c) => ({ ...c }));
+      for (const c of targets) await adapter.deleteCookie(c);
+      setCheckedIds(new Set());
+      await onRefresh();
+      onNotify(`Deleted ${snapshots.length} selected cookies.`, {
+        label: dict.undo,
+        run: async () => {
+          for (const s of snapshots) await adapter.setCookie(toMutationInput(s));
+          await onRefresh();
+          onNotify(`Restored ${snapshots.length} cookies.`);
+        },
+      });
     } finally {
       setBusy(false);
     }
   };
 
   const handleClearDomain = async () => {
-    const label = selectedDomain === '*' ? 'SEMUA domain' : selectedDomain || currentDomain;
-    if (!confirm(`Hapus semua ${filtered.length} cookie di ${label}?`)) return;
+    if (selectedDomain !== '*' && isDomProtected) {
+      onNotify(`Domain "${activeDom}" is protected. Unprotect it first.`);
+      return;
+    }
+    const deletable = filtered.filter((c) => !isCookieProtected(c));
+    const skipped = filtered.length - deletable.length;
+    if (deletable.length === 0) {
+      onNotify(`All ${filtered.length} visible cookies belong to protected domains.`);
+      return;
+    }
+    const label = selectedDomain === '*' ? 'ALL unprotected domains' : activeDom;
+    const skipNote = skipped > 0 ? ` (${skipped} protected skipped)` : '';
+    if (!confirm(`Delete ${deletable.length} cookies on ${label}${skipNote}?`)) return;
     setBusy(true);
     try {
-      for (const c of filtered) {
-        await adapter.deleteCookie(c);
-      }
+      const snapshots = deletable.map((c) => ({ ...c }));
+      for (const c of deletable) await adapter.deleteCookie(c);
+      setCheckedIds(new Set());
       await onRefresh();
-      onNotify(`${filtered.length} cookie dihapus.`);
-    } catch (err) {
-      onNotify(`Gagal bulk delete: ${err instanceof Error ? err.message : String(err)}`);
+      onNotify(`Deleted ${snapshots.length} cookies${skipNote}.`, {
+        label: dict.undo,
+        run: async () => {
+          for (const s of snapshots) await adapter.setCookie(toMutationInput(s));
+          await onRefresh();
+          onNotify(`Restored ${snapshots.length} cookies.`);
+        },
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleClearUnprotected = async () => {
+    if (!adapter.clearUnprotectedCookies) return;
+    if (!confirm(`Clear all cookies EXCEPT ${protectedDomains.length} protected domain(s)?`)) return;
+    setBusy(true);
+    try {
+      const removed = await adapter.clearUnprotectedCookies(protectedDomains);
+      await onRefresh();
+      onNotify(`Cleared ${removed} unprotected cookies.`);
     } finally {
       setBusy(false);
     }
@@ -178,13 +323,13 @@ export function CookieTab({
             class="copi-select"
             value={selectedDomain}
             onChange={(e) => onDomainChange((e.target as HTMLSelectElement).value)}
-            title="Pilih domain target (God Mode lintas-domain)"
+            title="Target domain"
             style={{ maxWidth: '210px' }}
           >
             <option value="*">All Domains ({domains.reduce((s, d) => s + d.count, 0)})</option>
             {domains.map((d) => (
               <option key={d.domain} value={d.domain}>
-                {d.domain} ({d.count}{d.httpOnlyCount > 0 ? `, ${d.httpOnlyCount} HttpOnly` : ''})
+                {d.domain} ({d.count}{d.httpOnlyCount > 0 ? `, ${d.httpOnlyCount} HO` : ''})
               </option>
             ))}
           </select>
@@ -193,28 +338,46 @@ export function CookieTab({
         <input
           class="copi-input copi-search"
           type="text"
-          placeholder="Cari nama, value, domain… (Ctrl+K)"
+          placeholder={dict.searchPlaceholder}
           value={searchQuery}
           onInput={(e) => onSearchChange((e.target as HTMLInputElement).value)}
         />
 
         <div class="copi-subtabs">
-          {(['all', 'httpOnly', 'secure', 'jwt', 'frozen'] as CookieFilter[]).map((f) => (
+          {(['all', 'httpOnly', 'secure', 'jwt', 'frozen', 'audit'] as CookieFilter[]).map((f) => (
             <button
               key={f}
               type="button"
               class={`copi-subtab ${filter === f ? 'active' : ''}`}
               onClick={() => setFilter(f)}
             >
-              {f === 'all' ? 'All' : f === 'httpOnly' ? 'HttpOnly' : f === 'secure' ? 'Secure' : f === 'jwt' ? 'JWT' : 'Frozen'}
+              {f === 'all'
+                ? 'All'
+                : f === 'httpOnly'
+                  ? 'HttpOnly'
+                  : f === 'secure'
+                    ? 'Secure'
+                    : f === 'jwt'
+                      ? 'JWT'
+                      : f === 'frozen'
+                        ? dict.frozen
+                        : `Audit (${auditReport.issues.length})`}
             </button>
           ))}
         </div>
 
         <button type="button" class="copi-btn primary sm" onClick={startNew}>
-          <PlusIcon /> Add
+          <PlusIcon /> {dict.add}
         </button>
-        <button type="button" class="copi-btn sm" onClick={() => onRefresh()} title="Refresh cookies">
+        <button
+          type="button"
+          class={`copi-btn sm ${isDomProtected ? 'primary' : ''}`}
+          onClick={() => onToggleProtectDomain(activeDom)}
+          title="Protect domain from accidental Clear"
+        >
+          <LockIcon locked={isDomProtected} /> {isDomProtected ? dict.protectedDomain : dict.protectDomain}
+        </button>
+        <button type="button" class="copi-btn sm" onClick={() => onRefresh()} title={dict.refresh} aria-label={dict.refresh}>
           <RefreshIcon />
         </button>
         <button
@@ -222,242 +385,328 @@ export function CookieTab({
           class="copi-btn danger sm"
           disabled={filtered.length === 0 || busy}
           onClick={handleClearDomain}
-          title="Hapus semua cookie yang tampil"
         >
-          <TrashIcon /> Clear ({filtered.length})
+          <TrashIcon /> {dict.clear} ({filtered.length})
         </button>
+        {adapter.clearUnprotectedCookies && (
+          <button type="button" class="copi-btn danger sm" disabled={busy} onClick={handleClearUnprotected}>
+            {dict.clearUnprotected}
+          </button>
+        )}
       </div>
 
-      {!adapter.capabilities.canReadHttpOnly && (
-        <div
-          style={{
-            padding: '5px 10px',
-            fontSize: '11px',
-            background: 'var(--amber-soft)',
-            color: 'var(--amber)',
-            borderBottom: '1px solid var(--border)',
-          }}
-        >
-          Mode {adapter.capabilities.label}: menampilkan cookie current-origin non-HttpOnly. Untuk akses lintas-domain &amp; HttpOnly, pakai Extension MV3 atau Userscript dengan GM_cookie.
+      {checkedIds.size > 0 && (
+        <div class="copi-bulk-bar">
+          <span class="copi-badge amber">{checkedIds.size} {dict.selectedCount}</span>
+          <button type="button" class="copi-btn sm" onClick={() => handleExtendExpiry(checkedCookies, 30)}>
+            {dict.extend30d}
+          </button>
+          <button
+            type="button"
+            class="copi-btn sm"
+            onClick={() => onCopy(exportCookieHeader(checkedCookies), 'Selected Cookie header copied')}
+          >
+            <CopyIcon /> Header
+          </button>
+          <button type="button" class="copi-btn danger sm" onClick={handleBulkDelete}>
+            <TrashIcon /> {dict.deleteSelected}
+          </button>
+          <button type="button" class="copi-btn sm" style={{ marginLeft: 'auto' }} onClick={() => setCheckedIds(new Set())}>
+            {dict.cancel}
+          </button>
         </div>
       )}
 
-      <div class="copi-split">
-        <div class="copi-list-pane">
-          {filtered.length === 0 ? (
-            <div class="copi-empty">
-              Tidak ada cookie ditemukan. Klik <b>+ Add</b> untuk menambah cookie baru.
-            </div>
-          ) : (
-            filtered.map((c) => {
-              const id = cookieId(c);
-              const frozen = isCookieFrozen(c);
-              const jwt = decodeJwt(c.value);
-              const isSelected = !editing && selectedCookie && cookieId(selectedCookie) === id;
-              return (
-                <div
-                  key={id}
-                  class={`copi-row ${isSelected ? 'selected' : ''}`}
-                  onClick={() => {
-                    setEditing(null);
-                    setSelectedKey(id);
-                  }}
-                >
-                  <div class="copi-row-top">
-                    <span class="copi-row-name">{c.name}</span>
-                    <span style={{ marginLeft: 'auto', fontSize: '10.5px', color: 'var(--text-2)' }}>
-                      {c.domain}
-                    </span>
-                  </div>
-                  <div class="copi-row-val">{c.value || '(empty)'}</div>
-                  <div class="copi-row-badges">
-                    {c.httpOnly && <span class="copi-badge amber">HttpOnly</span>}
-                    {c.secure && <span class="copi-badge sky">Secure</span>}
-                    {c.sameSite && c.sameSite !== 'unspecified' && (
-                      <span class="copi-badge muted">SameSite:{c.sameSite}</span>
-                    )}
-                    {c.session && <span class="copi-badge muted">Session</span>}
-                    {jwt && (
-                      <span class={`copi-badge ${jwt.isExpired ? 'red' : 'violet'}`}>
-                        JWT {jwt.isExpired ? 'Expired' : 'Valid'}
-                      </span>
-                    )}
-                    {frozen && <span class="copi-badge sky">Frozen</span>}
-                  </div>
-                </div>
-              );
-            })
-          )}
+      {!adapter.capabilities.canReadHttpOnly && (
+        <div class="copi-notice">
+          {adapter.capabilities.label}: {dict.nonHttpOnlyNotice}
         </div>
+      )}
 
-        <div class="copi-detail-pane">
-          {editing ? (
-            <div class="copi-card">
-              <div class="copi-card-title">
-                <span>{editing.name ? `Edit Cookie: ${editing.name}` : 'Cookie Baru'}</span>
-                <button type="button" class="copi-btn sm" onClick={() => setEditing(null)}>
-                  Batal
-                </button>
-              </div>
-              <div class="copi-form-grid">
-                <label class="copi-field">
-                  <span class="copi-label">Name</span>
-                  <input
-                    class="copi-input"
-                    value={editing.name}
-                    onInput={(e) => setEditing({ ...editing, name: (e.target as HTMLInputElement).value })}
-                    placeholder="session_id"
-                  />
-                </label>
-                <label class="copi-field">
-                  <span class="copi-label">Domain</span>
-                  <input
-                    class="copi-input"
-                    value={editing.domain ?? ''}
-                    onInput={(e) => setEditing({ ...editing, domain: (e.target as HTMLInputElement).value })}
-                    placeholder="example.com"
-                  />
-                </label>
-                <label class="copi-field full">
-                  <span class="copi-label">Value</span>
-                  <textarea
-                    class="copi-textarea"
-                    value={editing.value}
-                    onInput={(e) => setEditing({ ...editing, value: (e.target as HTMLTextAreaElement).value })}
-                  />
-                </label>
-                <label class="copi-field">
-                  <span class="copi-label">Path</span>
-                  <input
-                    class="copi-input"
-                    value={editing.path ?? '/'}
-                    onInput={(e) => setEditing({ ...editing, path: (e.target as HTMLInputElement).value })}
-                  />
-                </label>
-                <label class="copi-field">
-                  <span class="copi-label">SameSite</span>
-                  <select
-                    class="copi-select"
-                    value={editing.sameSite ?? 'unspecified'}
-                    onChange={(e) =>
-                      setEditing({ ...editing, sameSite: (e.target as HTMLSelectElement).value as SameSiteMode })
-                    }
-                  >
-                    <option value="unspecified">Unspecified</option>
-                    <option value="lax">Lax</option>
-                    <option value="strict">Strict</option>
-                    <option value="no_restriction">None (Secure)</option>
-                  </select>
-                </label>
-                <label class="copi-field full">
-                  <span class="copi-label">Expires dalam (jam — kosongkan untuk Session cookie)</span>
-                  <input
-                    class="copi-input"
-                    type="number"
-                    min="0"
-                    value={expHours}
-                    onInput={(e) => setExpHours((e.target as HTMLInputElement).value)}
-                    placeholder="24"
-                  />
-                </label>
-                <div class="copi-field full">
-                  <div class="copi-checks">
-                    <label class="copi-check">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(editing.secure)}
-                        onChange={(e) => setEditing({ ...editing, secure: (e.target as HTMLInputElement).checked })}
-                      />
-                      Secure
-                    </label>
-                    <label class="copi-check">
-                      <input
-                        type="checkbox"
-                        disabled={!adapter.capabilities.canReadHttpOnly}
-                        checked={Boolean(editing.httpOnly)}
-                        onChange={(e) => setEditing({ ...editing, httpOnly: (e.target as HTMLInputElement).checked })}
-                      />
-                      HttpOnly {!adapter.capabilities.canReadHttpOnly && '(Extension/GM only)'}
-                    </label>
-                  </div>
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: '8px', marginTop: '10px' }}>
-                <button type="button" class="copi-btn primary" disabled={busy} onClick={handleSave}>
-                  Simpan Cookie
-                </button>
-              </div>
+      {filter === 'audit' ? (
+        <div style={{ flex: 1, overflowY: 'auto', padding: '14px', overscrollBehavior: 'contain' }}>
+          <div class="copi-card">
+            <div class="copi-card-title">
+              <span>Cookie Health &amp; Security Audit</span>
+              <span class={`copi-badge ${auditReport.score >= 80 ? 'green' : auditReport.score >= 55 ? 'amber' : 'red'}`}>
+                Score {auditReport.score}/100
+              </span>
             </div>
-          ) : selectedCookie ? (
-            <div>
-              <div class="copi-card">
+            <div class="copi-quota-row">
+              <span>Cookie Header Size: <b>{headerBytes} B</b> / 4096 B limit</span>
+              <span>HttpOnly: {auditReport.httpOnlyCount}/{auditReport.totalCookies} · Secure: {auditReport.secureCount}/{auditReport.totalCookies}</span>
+            </div>
+            <div class="copi-progress">
+              <div
+                class={`copi-progress-fill ${headerBytes > 4096 ? 'error' : headerBytes > 3500 ? 'warn' : ''}`}
+                style={{ width: `${Math.min(100, (headerBytes / 4096) * 100)}%` }}
+              />
+            </div>
+          </div>
+
+          {auditReport.issues.length === 0 ? (
+            <div class="copi-empty">{dict.auditClean}</div>
+          ) : (
+            auditReport.issues.map((issue) => (
+              <div key={issue.id} class="copi-card">
                 <div class="copi-card-title">
-                  <span style={{ color: 'var(--accent)', textTransform: 'none', fontSize: '13px', fontFamily: 'var(--mono)' }}>
-                    {selectedCookie.name}
-                  </span>
-                  <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      class={`copi-btn sm ${isCookieFrozen(selectedCookie) ? 'primary' : ''}`}
-                      onClick={() => onToggleFreeze(selectedCookie)}
-                      title="Kunci cookie agar tidak bisa ditimpa/dihapus skrip web"
-                    >
-                      <LockIcon locked={isCookieFrozen(selectedCookie)} />
-                      {isCookieFrozen(selectedCookie) ? 'Frozen' : 'Freeze'}
-                    </button>
-                    <button type="button" class="copi-btn sm" onClick={() => startEdit(selectedCookie)}>
-                      Edit
-                    </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span class={`copi-badge ${issue.severity === 'critical' ? 'red' : issue.severity === 'warn' ? 'amber' : 'sky'}`}>
+                      {issue.severity.toUpperCase()}
+                    </span>
+                    <span style={{ color: 'var(--md-on-surface)', fontWeight: 600 }}>{issue.title}</span>
+                  </div>
+                  {issue.cookieName && (
                     <button
                       type="button"
                       class="copi-btn sm"
-                      onClick={() => onCopy(`${selectedCookie.name}=${selectedCookie.value}`, 'Cookie pair copied')}
+                      onClick={() => {
+                        const match = cookies.find((c) => c.name === issue.cookieName && (!issue.domain || c.domain === issue.domain));
+                        if (match) {
+                          setFilter('all');
+                          setSelectedKey(cookieId(match));
+                        }
+                      }}
                     >
-                      <CopyIcon /> Pair
+                      Inspect
                     </button>
-                    <button
-                      type="button"
-                      class="copi-btn danger sm"
-                      disabled={busy}
-                      onClick={() => handleDelete(selectedCookie)}
+                  )}
+                </div>
+                <div style={{ fontSize: '12px', color: 'var(--md-on-surface-variant)' }}>{issue.detail}</div>
+              </div>
+            ))
+          )}
+        </div>
+      ) : (
+        <div class="copi-split">
+          <div class="copi-list-pane">
+            {filtered.length === 0 ? (
+              <div class="copi-empty">No cookies matched. Click <b>{dict.add}</b> to create one.</div>
+            ) : (
+              filtered.map((c) => {
+                const id = cookieId(c);
+                const frozen = isCookieFrozen(c);
+                const jwt = decodeJwt(c.value);
+                const isSelected = !editing && selectedCookie && cookieId(selectedCookie) === id;
+                return (
+                  <div
+                    key={id}
+                    class={`copi-row ${isSelected ? 'selected' : ''}`}
+                    onClick={() => {
+                      setEditing(null);
+                      setSelectedKey(id);
+                    }}
+                  >
+                    <div class="copi-row-top">
+                      <input
+                        type="checkbox"
+                        class="copi-row-check"
+                        checked={checkedIds.has(id)}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={() => toggleChecked(id)}
+                        aria-label={`Select ${c.name}`}
+                      />
+                      <span class="copi-row-name">{c.name}</span>
+                      <span style={{ marginLeft: 'auto', fontSize: '11px', color: 'var(--md-on-surface-muted)' }}>
+                        {c.domain}
+                      </span>
+                    </div>
+                    <div class="copi-row-val">{c.value || '(empty)'}</div>
+                    <div class="copi-row-badges">
+                      {c.httpOnly && <span class="copi-badge amber">HttpOnly</span>}
+                      {c.secure && <span class="copi-badge sky">Secure</span>}
+                      {c.sameSite && c.sameSite !== 'unspecified' && (
+                        <span class="copi-badge muted">SameSite:{c.sameSite}</span>
+                      )}
+                      {c.session && <span class="copi-badge muted">Session</span>}
+                      {jwt && (
+                        <span class={`copi-badge ${jwt.isExpired ? 'red' : 'violet'}`}>
+                          JWT {jwt.isExpired ? 'Expired' : 'Valid'}
+                        </span>
+                      )}
+                      {frozen && <span class="copi-badge sky">{dict.frozen}</span>}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div class="copi-detail-pane">
+            {editing ? (
+              <div class="copi-card">
+                <div class="copi-card-title">
+                  <span>{editing.name ? `${dict.edit}: ${editing.name}` : 'New Cookie'}</span>
+                  <button type="button" class="copi-btn sm" onClick={() => setEditing(null)}>
+                    {dict.cancel}
+                  </button>
+                </div>
+                <div class="copi-form-grid">
+                  <label class="copi-field">
+                    <span class="copi-label">Name</span>
+                    <input
+                      class="copi-input"
+                      value={editing.name}
+                      onInput={(e) => setEditing({ ...editing, name: (e.target as HTMLInputElement).value })}
+                      placeholder="session_id"
+                    />
+                  </label>
+                  <label class="copi-field">
+                    <span class="copi-label">Domain</span>
+                    <input
+                      class="copi-input"
+                      value={editing.domain ?? ''}
+                      onInput={(e) => setEditing({ ...editing, domain: (e.target as HTMLInputElement).value })}
+                      placeholder="example.com"
+                    />
+                  </label>
+                  <label class="copi-field full">
+                    <span class="copi-label">Value</span>
+                    <textarea
+                      class="copi-textarea"
+                      value={editing.value}
+                      onInput={(e) => setEditing({ ...editing, value: (e.target as HTMLTextAreaElement).value })}
+                    />
+                  </label>
+                  <label class="copi-field">
+                    <span class="copi-label">Path</span>
+                    <input
+                      class="copi-input"
+                      value={editing.path ?? '/'}
+                      onInput={(e) => setEditing({ ...editing, path: (e.target as HTMLInputElement).value })}
+                    />
+                  </label>
+                  <label class="copi-field">
+                    <span class="copi-label">SameSite</span>
+                    <select
+                      class="copi-select"
+                      value={editing.sameSite ?? 'unspecified'}
+                      onChange={(e) =>
+                        setEditing({ ...editing, sameSite: (e.target as HTMLSelectElement).value as SameSiteMode })
+                      }
                     >
-                      <TrashIcon />
-                    </button>
+                      <option value="unspecified">Unspecified</option>
+                      <option value="lax">Lax</option>
+                      <option value="strict">Strict</option>
+                      <option value="no_restriction">None (Secure)</option>
+                    </select>
+                  </label>
+                  <label class="copi-field full">
+                    <span class="copi-label">Expires in (hours — empty for Session cookie)</span>
+                    <input
+                      class="copi-input"
+                      type="number"
+                      min="0"
+                      value={expHours}
+                      onInput={(e) => setExpHours((e.target as HTMLInputElement).value)}
+                      placeholder="24"
+                    />
+                  </label>
+                  <div class="copi-field full">
+                    <div class="copi-checks">
+                      <label class="copi-check">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(editing.secure)}
+                          onChange={(e) => setEditing({ ...editing, secure: (e.target as HTMLInputElement).checked })}
+                        />
+                        Secure
+                      </label>
+                      <label class="copi-check">
+                        <input
+                          type="checkbox"
+                          disabled={!adapter.capabilities.canReadHttpOnly}
+                          checked={Boolean(editing.httpOnly)}
+                          onChange={(e) => setEditing({ ...editing, httpOnly: (e.target as HTMLInputElement).checked })}
+                        />
+                        HttpOnly {!adapter.capabilities.canReadHttpOnly && '(Extension/GM)'}
+                      </label>
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
+                  <button type="button" class="copi-btn primary" disabled={busy} onClick={handleSave}>
+                    {dict.save}
+                  </button>
+                </div>
+              </div>
+            ) : selectedCookie ? (
+              <div>
+                <div class="copi-card">
+                  <div class="copi-card-title">
+                    <span style={{ color: 'var(--md-primary)', textTransform: 'none', fontSize: '13.5px', fontFamily: 'var(--md-mono)' }}>
+                      {selectedCookie.name}
+                    </span>
+                    <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        class={`copi-btn sm ${isCookieFrozen(selectedCookie) ? 'primary' : ''}`}
+                        onClick={() => onToggleFreeze(selectedCookie)}
+                      >
+                        <LockIcon locked={isCookieFrozen(selectedCookie)} />
+                        {isCookieFrozen(selectedCookie) ? dict.frozen : dict.freeze}
+                      </button>
+                      <button type="button" class="copi-btn sm" onClick={() => startEdit(selectedCookie)}>
+                        {dict.edit}
+                      </button>
+                      <button type="button" class="copi-btn sm" onClick={() => startClone(selectedCookie)}>
+                        {dict.clone}
+                      </button>
+                      <button type="button" class="copi-btn sm" disabled={busy} onClick={() => handleExtendExpiry([selectedCookie], 30)}>
+                        {dict.extend30d}
+                      </button>
+                      <button
+                        type="button"
+                        class="copi-btn sm"
+                        onClick={() => onCopy(`${selectedCookie.name}=${selectedCookie.value}`, 'Cookie pair copied')}
+                      >
+                        <CopyIcon /> Pair
+                      </button>
+                      <button
+                        type="button"
+                        class="copi-btn danger sm"
+                        disabled={busy}
+                        aria-label={dict.delete}
+                        onClick={() => handleDelete(selectedCookie)}
+                      >
+                        <TrashIcon />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="copi-kv-grid">
+                    <span class="copi-kv-key">Domain</span>
+                    <span class="copi-kv-val">{selectedCookie.domain}</span>
+                    <span class="copi-kv-key">Path</span>
+                    <span class="copi-kv-val">{selectedCookie.path}</span>
+                    <span class="copi-kv-key">Flags</span>
+                    <span class="copi-kv-val">
+                      {[
+                        selectedCookie.httpOnly ? 'HttpOnly' : null,
+                        selectedCookie.secure ? 'Secure' : null,
+                        selectedCookie.sameSite ? `SameSite=${selectedCookie.sameSite}` : null,
+                        selectedCookie.hostOnly ? 'HostOnly' : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || 'None'}
+                    </span>
+                    <span class="copi-kv-key">Expires</span>
+                    <span class="copi-kv-val">
+                      {selectedCookie.expirationDate
+                        ? new Date(selectedCookie.expirationDate * 1000).toLocaleString()
+                        : 'Session'}
+                    </span>
                   </div>
                 </div>
 
-                <div class="copi-kv-grid">
-                  <span class="copi-kv-key">Domain</span>
-                  <span class="copi-kv-val">{selectedCookie.domain}</span>
-                  <span class="copi-kv-key">Path</span>
-                  <span class="copi-kv-val">{selectedCookie.path}</span>
-                  <span class="copi-kv-key">Flags</span>
-                  <span class="copi-kv-val">
-                    {[
-                      selectedCookie.httpOnly ? 'HttpOnly' : null,
-                      selectedCookie.secure ? 'Secure' : null,
-                      selectedCookie.sameSite ? `SameSite=${selectedCookie.sameSite}` : null,
-                      selectedCookie.hostOnly ? 'HostOnly' : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ') || 'None'}
-                  </span>
-                  <span class="copi-kv-key">Expires</span>
-                  <span class="copi-kv-val">
-                    {selectedCookie.expirationDate
-                      ? new Date(selectedCookie.expirationDate * 1000).toLocaleString()
-                      : 'Session'}
-                  </span>
-                </div>
+                <ValueInspector value={selectedCookie.value} onCopy={onCopy} />
               </div>
-
-              <ValueInspector value={selectedCookie.value} onCopy={onCopy} />
-            </div>
-          ) : (
-            <div class="copi-empty">Pilih cookie di kiri untuk inspeksi, Auto-Decode, atau Freeze.</div>
-          )}
+            ) : (
+              <div class="copi-empty">Select a cookie to inspect, auto-decode, or freeze.</div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

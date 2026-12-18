@@ -1,31 +1,50 @@
 import type { JSX } from 'preact';
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { CopiAdapter } from '../adapters/types';
 import { sharedConsoleHook } from '../core/console-hook';
 import { scanForTokens } from '../core/decoders';
+import { exportCookieHeader, exportCurlSnippet } from '../core/formats';
+import { getDict } from '../core/i18n';
 import { sharedNetworkHook } from '../core/network';
+import { runSnippetCode, togglePageUnlocker, unregisterAllServiceWorkers } from '../core/page-utils';
 import { sharedWatcher } from '../core/watcher';
 import type {
+  AppLocale,
   ConsoleEntry,
   CookieItem,
   DomainSummary,
   FreezeRule,
+  MockRule,
   NetworkEntry,
   SessionProfile,
+  SnippetItem,
   StorageEntry,
   TabTarget,
   WatcherEvent,
+  WebSocketFrame,
 } from '../types';
+import { type CommandItem, CommandPalette } from './components/CommandPalette';
 import { ConsoleTab } from './components/ConsoleTab';
 import { CookieTab } from './components/CookieTab';
 import { NetworkTab } from './components/NetworkTab';
 import { StorageTab } from './components/StorageTab';
 import { TokensTab } from './components/TokensTab';
+import { ToolsTab } from './components/ToolsTab';
 import { VaultTab } from './components/VaultTab';
 import { WatcherTab } from './components/WatcherTab';
-import { CloseIcon, CookieLogoIcon, ExternalIcon, SunMoonIcon } from './icons';
+import {
+  CloseIcon,
+  CollapseSheetIcon,
+  CookieLogoIcon,
+  DockBottomIcon,
+  DockFloatIcon,
+  DockRightIcon,
+  ExpandSheetIcon,
+  ExternalIcon,
+  SunMoonIcon,
+} from './icons';
 
-export type CopiTabId = 'cookies' | 'storage' | 'watcher' | 'tokens' | 'vault' | 'network' | 'console';
+export type CopiTabId = 'cookies' | 'storage' | 'watcher' | 'tokens' | 'vault' | 'network' | 'console' | 'tools';
 export type DockMode = 'float' | 'bottom' | 'right';
 
 export interface AppProps {
@@ -33,6 +52,11 @@ export interface AppProps {
   displayMode: 'overlay' | 'full';
   initialOpen?: boolean;
   isPopup?: boolean;
+}
+
+interface ToastState {
+  message: string;
+  undo?: { label: string; run: () => Promise<void> };
 }
 
 async function copyTextSafe(text: string): Promise<boolean> {
@@ -62,67 +86,97 @@ async function copyTextSafe(text: string): Promise<boolean> {
 
 export function App({ adapter, displayMode, initialOpen = true, isPopup = false }: AppProps): JSX.Element {
   const [open, setOpen] = useState(displayMode === 'full' ? true : initialOpen);
+  const [hiddenForPicker, setHiddenForPicker] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [locale, setLocale] = useState<AppLocale>('en');
   const [dock, setDock] = useState<DockMode>('float');
+  const [sheetHeightVh, setSheetHeightVh] = useState<number>(72);
   const [activeTab, setActiveTab] = useState<CopiTabId>('cookies');
   const [searchQuery, setSearchQuery] = useState('');
-  const [toast, setToast] = useState<string | null>(null);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [toast, setToast] = useState<ToastState | null>(null);
 
-  // Context & data state
+  // Context & settings state
   const [ctx, setCtx] = useState({ origin: '', domain: '', url: '' });
   const [domains, setDomains] = useState<DomainSummary[]>([]);
   const [selectedDomain, setSelectedDomain] = useState<string>('');
+  const [protectedDomains, setProtectedDomains] = useState<string[]>([]);
   const [tabs, setTabs] = useState<TabTarget[]>([]);
   const [selectedTabId, setSelectedTabId] = useState<number | undefined>(undefined);
 
   const [cookies, setCookies] = useState<CookieItem[]>([]);
   const [localEntries, setLocalEntries] = useState<StorageEntry[]>([]);
   const [sessionEntries, setSessionEntries] = useState<StorageEntry[]>([]);
+  const [idbCount, setIdbCount] = useState(0);
+  const [cacheCount, setCacheCount] = useState(0);
   const [profiles, setProfiles] = useState<SessionProfile[]>([]);
   const [freezeRules, setFreezeRules] = useState<FreezeRule[]>([]);
+  const [snippets, setSnippets] = useState<SnippetItem[]>([]);
 
   // Live hook streams
   const [watcherEvents, setWatcherEvents] = useState<WatcherEvent[]>(() => sharedWatcher.getEvents());
   const [networkEntries, setNetworkEntries] = useState<NetworkEntry[]>(() => sharedNetworkHook.getEntries());
+  const [wsFrames, setWsFrames] = useState<WebSocketFrame[]>(() => sharedNetworkHook.getWsFrames());
+  const [mockRules, setMockRules] = useState<MockRule[]>(() => sharedNetworkHook.getMockRules());
   const [consoleEntries, setConsoleEntries] = useState<ConsoleEntry[]>(() => sharedConsoleHook.getEntries());
+
+  const dict = getDict(locale);
+  const autoRunDoneRef = useRef(false);
 
   // Floating window geometry & FAB position
   const [winPos, setWinPos] = useState(() => ({
-    x: typeof window !== 'undefined' ? Math.max(16, window.innerWidth - 900) : 40,
-    y: 48,
-    w: typeof window !== 'undefined' ? Math.min(880, window.innerWidth - 32) : 860,
-    h: typeof window !== 'undefined' ? Math.min(580, window.innerHeight - 96) : 560,
+    x: typeof window !== 'undefined' ? Math.max(16, window.innerWidth - 960) : 40,
+    y: 44,
+    w: typeof window !== 'undefined' ? Math.min(940, window.innerWidth - 32) : 920,
+    h: typeof window !== 'undefined' ? Math.min(600, window.innerHeight - 88) : 580,
   }));
   const [fabPos, setFabPos] = useState(() => ({
-    x: typeof window !== 'undefined' ? Math.max(12, window.innerWidth - 64) : 20,
+    x: typeof window !== 'undefined' ? Math.max(12, window.innerWidth - 68) : 20,
     y: typeof window !== 'undefined' ? Math.max(80, window.innerHeight - 120) : 200,
   }));
 
   const toastTimer = useRef<number | null>(null);
-  const notify = useCallback((msg: string) => {
-    setToast(msg);
+  const notify = useCallback((message: string, undo?: { label: string; run: () => Promise<void> }) => {
+    setToast({ message, undo });
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 2400);
+    toastTimer.current = window.setTimeout(() => setToast(null), undo ? 6000 : 2500);
   }, []);
 
   const handleCopy = useCallback(
-    async (text: string, label = 'Disalin ke clipboard') => {
+    async (text: string, label = 'Copied to clipboard') => {
       const ok = await copyTextSafe(text);
-      notify(ok ? label : 'Gagal menyalin ke clipboard.');
+      notify(ok ? label : 'Failed to copy to clipboard.');
     },
     [notify],
   );
 
+  const refreshIdbAndCacheCounts = useCallback(
+    async (tabId?: number) => {
+      try {
+        const [idbList, cacheList] = await Promise.all([
+          adapter.listIndexedDbs(tabId).catch(() => []),
+          adapter.listCacheBuckets(tabId).catch(() => []),
+        ]);
+        setIdbCount(idbList.length);
+        setCacheCount(cacheList.length);
+      } catch {
+        // Ignore unreachable tab
+      }
+    },
+    [adapter],
+  );
+
   const refreshData = useCallback(
-    async (overrideDomain?: string, overrideTabId?: number) => {
+    async (overrideDomain?: string, overrideTabId?: number, includeHeavy = false) => {
       try {
         const targetTab = overrideTabId ?? selectedTabId;
-        const [contextInfo, domList, tabList, profList, rulesList] = await Promise.all([
+        const [contextInfo, domList, tabList, profList, rulesList, snipList] = await Promise.all([
           adapter.getCurrentContext(targetTab),
           adapter.listDomains(),
           adapter.listTabs(),
           adapter.listProfiles(),
           adapter.getFreezeRules(),
+          adapter.listSnippets(),
         ]);
 
         setCtx(contextInfo);
@@ -130,6 +184,18 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
         setTabs(tabList);
         setProfiles(profList);
         setFreezeRules(rulesList);
+        setSnippets(snipList);
+
+        // Auto-run matching snippets once on page overlay load
+        if (adapter.capabilities.canHookPage && !autoRunDoneRef.current && contextInfo.domain) {
+          autoRunDoneRef.current = true;
+          const host = contextInfo.domain.toLowerCase();
+          for (const s of snipList) {
+            if (s.autoRunDomain && (host === s.autoRunDomain || host.endsWith(`.${s.autoRunDomain}`))) {
+              runSnippetCode(s.code);
+            }
+          }
+        }
 
         let effectiveDomain = overrideDomain ?? selectedDomain;
         if (!effectiveDomain) {
@@ -160,23 +226,30 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
         setCookies(cookieList);
         setLocalEntries(locList);
         setSessionEntries(sesList);
+        if (includeHeavy) {
+          void refreshIdbAndCacheCounts(effectiveTab);
+        }
       } catch (err) {
         notify(`Refresh error: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
-    [adapter, selectedDomain, selectedTabId, notify],
+    [adapter, selectedDomain, selectedTabId, notify, refreshIdbAndCacheCounts],
   );
 
-  // Initial settings + data load
+  // Initial settings + data load (include initial IDB/Cache count once)
   useEffect(() => {
     adapter
       .getSettings()
-      .then((s) => setTheme(s.theme))
+      .then((s) => {
+        setTheme(s.theme);
+        setLocale(s.locale ?? 'en');
+        setProtectedDomains(s.protectedDomains ?? []);
+      })
       .catch(() => {});
-    refreshData();
+    refreshData(undefined, undefined, true);
   }, []);
 
-  // Subscribe to Watcher, Network & Console hooks
+  // Subscribe to Watcher, Network (HTTP + WS + Mocks) & Console hooks
   useEffect(() => {
     const unsubWatch = sharedWatcher.subscribe(() => {
       setWatcherEvents([...sharedWatcher.getEvents()]);
@@ -184,6 +257,8 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
     });
     const unsubNet = sharedNetworkHook.subscribe(() => {
       setNetworkEntries([...sharedNetworkHook.getEntries()]);
+      setWsFrames([...sharedNetworkHook.getWsFrames()]);
+      setMockRules([...sharedNetworkHook.getMockRules()]);
     });
     const unsubCon = sharedConsoleHook.subscribe(() => {
       setConsoleEntries([...sharedConsoleHook.getEntries()]);
@@ -197,7 +272,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
 
   const rootRef = useRef<HTMLDivElement | null>(null);
 
-  // Global keyboard shortcuts (Alt+Shift+C toggle overlay, Ctrl/Cmd+K focus search)
+  // Global keyboard shortcuts (Alt+Shift+C toggle overlay, Ctrl/Cmd+K Command Palette)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.altKey && e.shiftKey && e.code === 'KeyC' && displayMode === 'overlay') {
@@ -208,19 +283,13 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         if (!open) return;
         e.preventDefault();
-        if (activeTab !== 'cookies') setActiveTab('cookies');
-        setTimeout(() => {
-          const input = rootRef.current?.querySelector<HTMLInputElement>('.copi-search');
-          input?.focus();
-          input?.select();
-        }, 0);
+        setCmdOpen((v) => !v);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [displayMode, open, activeTab]);
+  }, [displayMode, open]);
 
-  // Listen to custom toggle event from mount controller / extension background
   useEffect(() => {
     const onToggle = () => {
       if (displayMode === 'overlay') {
@@ -246,23 +315,62 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
     }
   };
 
+  const toggleLocale = async () => {
+    const next: AppLocale = locale === 'en' ? 'id' : 'en';
+    setLocale(next);
+    try {
+      const s = await adapter.getSettings();
+      await adapter.saveSettings({ ...s, locale: next });
+    } catch {
+      // ignore
+    }
+    notify(next === 'id' ? 'Bahasa: Indonesia' : 'Language: English');
+  };
+
+  const handleToggleProtectDomain = async (domain: string) => {
+    const clean = domain.replace(/^\./, '').toLowerCase();
+    if (!clean || clean === '*') return;
+    const exists = protectedDomains.some((p) => p.toLowerCase() === clean);
+    const next = exists
+      ? protectedDomains.filter((p) => p.toLowerCase() !== clean)
+      : [...protectedDomains, clean];
+    setProtectedDomains(next);
+    try {
+      const s = await adapter.getSettings();
+      await adapter.saveSettings({ ...s, protectedDomains: next });
+    } catch {
+      // ignore
+    }
+    notify(exists ? `Unprotected "${clean}".` : `Protected "${clean}".`);
+  };
+
+  const handleSaveSnippets = async (next: SnippetItem[]) => {
+    setSnippets(next);
+    await adapter.saveSnippets(next);
+  };
+
   const handleToggleCookieFreeze = async (cookie: CookieItem) => {
     const updated = sharedWatcher.toggleFreeze('cookie', cookie.name, cookie.value, cookie.domain);
     const all = sharedWatcher.getRules();
     await adapter.saveFreezeRules(all);
     setFreezeRules([...all]);
-    notify(updated.enabled ? `Cookie "${cookie.name}" di-Freeze.` : `Freeze "${cookie.name}" dilepas.`);
+    notify(updated.enabled ? `Frozen "${cookie.name}".` : `Unfrozen "${cookie.name}".`);
   };
 
-  const handleToggleStorageFreeze = async (
-    target: 'localStorage' | 'sessionStorage',
-    entry: StorageEntry,
-  ) => {
+  const handleToggleStorageFreeze = async (target: 'localStorage' | 'sessionStorage', entry: StorageEntry) => {
     const updated = sharedWatcher.toggleFreeze(target, entry.key, entry.value, ctx.domain);
     const all = sharedWatcher.getRules();
     await adapter.saveFreezeRules(all);
     setFreezeRules([...all]);
-    notify(updated.enabled ? `${target}["${entry.key}"] di-Freeze.` : `Freeze "${entry.key}" dilepas.`);
+    notify(updated.enabled ? `Frozen ${target}["${entry.key}"].` : `Unfrozen "${entry.key}".`);
+  };
+
+  const handleFreezeFromEvent = async (ev: WatcherEvent) => {
+    const updated = sharedWatcher.toggleFreeze(ev.target, ev.key, ev.after ?? ev.before, ctx.domain);
+    const all = sharedWatcher.getRules();
+    await adapter.saveFreezeRules(all);
+    setFreezeRules([...all]);
+    notify(updated.enabled ? `Frozen ${ev.target}["${ev.key}"].` : `Unfrozen "${ev.key}".`);
   };
 
   const handleRemoveRule = async (id: string) => {
@@ -270,13 +378,32 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
     const all = sharedWatcher.getRules();
     await adapter.saveFreezeRules(all);
     setFreezeRules([...all]);
-    notify('Freeze rule dihapus.');
+    notify('Freeze rule removed.');
   };
 
   const handleToggleRule = async (id: string) => {
     const next = freezeRules.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r));
     await adapter.saveFreezeRules(next);
     setFreezeRules(next);
+  };
+
+  const handleHardResetOrigin = async () => {
+    try {
+      await adapter.clearCookies(ctx.domain);
+      await adapter.clearStorage('localStorage', selectedTabId);
+      await adapter.clearStorage('sessionStorage', selectedTabId);
+      const dbs = await adapter.listIndexedDbs(selectedTabId).catch(() => []);
+      for (const db of dbs) await adapter.deleteIndexedDbDatabase(db.name, selectedTabId).catch(() => {});
+      const buckets = await adapter.listCacheBuckets(selectedTabId).catch(() => []);
+      for (const b of buckets) await adapter.deleteCacheBucket(b.name, selectedTabId).catch(() => {});
+      if (adapter.capabilities.canHookPage) {
+        await unregisterAllServiceWorkers().catch(() => {});
+      }
+      await refreshData();
+      notify(`Hard reset complete for ${ctx.domain}.`);
+    } catch (err) {
+      notify(`Reset error: ${err instanceof Error ? err.message : String(err)}`);
+    }
   };
 
   // Dragging FAB with edge-snap
@@ -292,8 +419,8 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
       const dy = ev.clientY - startY;
       if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
       setFabPos({
-        x: Math.max(8, Math.min(window.innerWidth - 56, origX + dx)),
-        y: Math.max(8, Math.min(window.innerHeight - 56, origY + dy)),
+        x: Math.max(8, Math.min(window.innerWidth - 60, origX + dx)),
+        y: Math.max(8, Math.min(window.innerHeight - 60, origY + dy)),
       });
     };
 
@@ -304,12 +431,8 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
         setOpen(true);
         refreshData();
       } else {
-        // Snap horizontally to nearest edge
         const snapRight = ev.clientX > window.innerWidth / 2;
-        setFabPos((pos) => ({
-          x: snapRight ? window.innerWidth - 58 : 10,
-          y: pos.y,
-        }));
+        setFabPos((pos) => ({ x: snapRight ? window.innerWidth - 64 : 10, y: pos.y }));
       }
     };
 
@@ -317,7 +440,60 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
     window.addEventListener('pointerup', onUp);
   };
 
-  // Dragging desktop floating panel header
+  // Dragging bottom-sheet handle on mobile (Via Browser) or Dock Bottom mode
+  const startSheetDrag = (e: PointerEvent) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    let moved = false;
+
+    const onMove = (ev: PointerEvent) => {
+      if (Math.abs(ev.clientY - startY) > 6) moved = true;
+      const vh = window.innerHeight || 1;
+      const nextPct = Math.round(((vh - ev.clientY) / vh) * 100);
+      if (nextPct < 20) {
+        setSheetHeightVh(20);
+        return;
+      }
+      setSheetHeightVh(Math.max(28, Math.min(96, nextPct)));
+    };
+
+    const onCancel = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      if (!moved) {
+        // Quick tap on handle cycles between half (48vh) and expanded (94vh)
+        setSheetHeightVh((h) => (h >= 86 ? 48 : 94));
+        return;
+      }
+      const vh = window.innerHeight || 1;
+      const finalPct = Math.round(((vh - ev.clientY) / vh) * 100);
+      if (finalPct < 20) {
+        setOpen(false);
+        setSheetHeightVh(72);
+      }
+    };
+
+    try {
+      (e.currentTarget as HTMLElement | null)?.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore WebViews that reject pointer capture on synthetic events
+    }
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+  };
+
+  const toggleSheetExpand = () => {
+    setSheetHeightVh((h) => (h >= 86 ? 48 : 95));
+  };
+
   const startWindowDrag = (e: PointerEvent) => {
     if (displayMode === 'full' || dock !== 'float' || window.innerWidth <= 720) return;
     if ((e.target as HTMLElement).closest('button, select, input')) return;
@@ -340,7 +516,6 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
     window.addEventListener('pointerup', onUp);
   };
 
-  // Resizing desktop floating panel
   const startResize = (e: PointerEvent) => {
     e.preventDefault();
     const startX = e.clientX;
@@ -362,22 +537,92 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
     window.addEventListener('pointerup', onUp);
   };
 
-  const tokenCount = scanForTokens({
-    cookies,
-    localStorage: localEntries,
-    sessionStorage: sessionEntries,
-    network: networkEntries,
-  }).length;
+  const tokenCount = useMemo(
+    () =>
+      scanForTokens({
+        cookies,
+        localStorage: localEntries,
+        sessionStorage: sessionEntries,
+        network: networkEntries,
+      }).length,
+    [cookies, localEntries, sessionEntries, networkEntries],
+  );
 
-  const tabDefs: Array<{ id: CopiTabId; label: string; count?: number }> = [
-    { id: 'cookies', label: 'Cookies', count: cookies.length },
-    { id: 'storage', label: 'Storage', count: localEntries.length + sessionEntries.length },
-    { id: 'watcher', label: 'Watcher', count: watcherEvents.length },
-    { id: 'tokens', label: 'Tokens', count: tokenCount },
-    { id: 'vault', label: 'Vault', count: profiles.length },
-    { id: 'network', label: 'Network', count: networkEntries.length },
-    { id: 'console', label: 'Console', count: consoleEntries.length },
-  ];
+  const tabDefs = useMemo<Array<{ id: CopiTabId; label: string; count?: number }>>(
+    () => [
+      { id: 'cookies', label: dict.tabCookies, count: cookies.length },
+      { id: 'storage', label: dict.tabStorage, count: localEntries.length + sessionEntries.length + idbCount + cacheCount },
+      { id: 'watcher', label: dict.tabWatcher, count: watcherEvents.length },
+      { id: 'tokens', label: dict.tabTokens, count: tokenCount },
+      { id: 'vault', label: dict.tabVault, count: profiles.length },
+      { id: 'network', label: dict.tabNetwork, count: networkEntries.length + wsFrames.length },
+      { id: 'console', label: dict.tabConsole, count: consoleEntries.length },
+      { id: 'tools', label: dict.tabTools },
+    ],
+    [
+      dict,
+      cookies.length,
+      localEntries.length,
+      sessionEntries.length,
+      idbCount,
+      cacheCount,
+      watcherEvents.length,
+      tokenCount,
+      profiles.length,
+      networkEntries.length,
+      wsFrames.length,
+      consoleEntries.length,
+    ],
+  );
+
+  const commands = useMemo<CommandItem[]>(() => {
+    const list: CommandItem[] = tabDefs.map((t) => ({
+      id: `nav-${t.id}`,
+      group: 'Tab',
+      label: `Open ${t.label}`,
+      run: () => setActiveTab(t.id),
+    }));
+    list.push(
+      { id: 'act-refresh', group: 'Action', label: 'Refresh cookies & storage', run: () => refreshData() },
+      { id: 'act-copy-hdr', group: 'Export', label: 'Copy Cookie: header', run: () => handleCopy(exportCookieHeader(cookies), 'Cookie header copied') },
+      { id: 'act-copy-curl', group: 'Export', label: 'Copy cURL snippet', run: () => handleCopy(exportCurlSnippet(cookies, ctx.url), 'cURL copied') },
+      { id: 'act-theme', group: 'View', label: `Switch to ${theme === 'dark' ? 'Light' : 'Dark'} theme`, run: () => toggleTheme() },
+      { id: 'act-lang', group: 'View', label: `Switch language to ${locale === 'en' ? 'Bahasa Indonesia' : 'English'}`, run: () => toggleLocale() },
+      { id: 'act-protect', group: 'Safety', label: `Toggle protection for ${ctx.domain}`, run: () => handleToggleProtectDomain(ctx.domain) },
+    );
+    if (adapter.capabilities.canHookPage) {
+      list.push({
+        id: 'act-unlock',
+        group: 'Tools',
+        label: 'Toggle Copy & Right-Click Unlocker',
+        run: () => {
+          const on = togglePageUnlocker();
+          notify(on ? 'Copy & right-click unlocked.' : 'Unlocker disabled.');
+        },
+      });
+    }
+    list.push({
+      id: 'act-reset',
+      group: 'Danger',
+      label: `Hard Reset Origin (${ctx.domain})`,
+      run: () => {
+        if (confirm(`Hard reset ALL data for ${ctx.domain}?`)) handleHardResetOrigin();
+      },
+    });
+    for (const c of cookies.slice(0, 12)) {
+      list.push({
+        id: `ck-${c.domain}-${c.name}`,
+        group: 'Cookie',
+        label: `${c.name}`,
+        hint: c.domain,
+        run: () => {
+          setActiveTab('cookies');
+          setSearchQuery(c.name);
+        },
+      });
+    }
+    return list;
+  }, [tabDefs, cookies, ctx, theme, locale, adapter.capabilities.canHookPage]);
 
   const panelClasses = [
     'copi-panel',
@@ -392,10 +637,27 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
     displayMode === 'full'
       ? undefined
       : dock === 'bottom'
-        ? { height: '52vh' }
+        ? ({
+            height: `${sheetHeightVh}vh`,
+            '--copi-sheet-h': `${sheetHeightVh}vh`,
+            '--copi-sheet-hd': `${sheetHeightVh}dvh`,
+          } as JSX.CSSProperties)
         : dock === 'right'
-          ? { width: '560px' }
-          : { left: `${winPos.x}px`, top: `${winPos.y}px`, width: `${winPos.w}px`, height: `${winPos.h}px` };
+          ? ({
+              width: '580px',
+              '--copi-sheet-h': `${sheetHeightVh}vh`,
+              '--copi-sheet-hd': `${sheetHeightVh}dvh`,
+            } as JSX.CSSProperties)
+          : ({
+              left: `${winPos.x}px`,
+              top: `${winPos.y}px`,
+              width: `${winPos.w}px`,
+              height: `${winPos.h}px`,
+              '--copi-sheet-h': `${sheetHeightVh}vh`,
+              '--copi-sheet-hd': `${sheetHeightVh}dvh`,
+            } as JSX.CSSProperties);
+
+  const showPanel = open && !hiddenForPicker;
 
   return (
     <div ref={rootRef} class="copi-root" data-theme={theme}>
@@ -405,21 +667,33 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
           class="copi-fab"
           style={{ left: `${fabPos.x}px`, top: `${fabPos.y}px` }}
           onPointerDown={startFabDrag}
-          title="Buka Copi (Cookie Pookie) — Alt+Shift+C"
+          title="Open Copi (Cookie Pookie) — Alt+Shift+C"
         >
-          <CookieLogoIcon size={24} />
+          <CookieLogoIcon size={28} />
           {cookies.length > 0 && <span class="copi-fab-badge">{cookies.length}</span>}
         </button>
       )}
 
-      {open && (
+      {showPanel && (
         <div class={panelClasses} style={panelStyle}>
+          {displayMode === 'overlay' && (
+            <div
+              class="copi-sheet-handle-bar"
+              onPointerDown={startSheetDrag}
+              title="Drag to resize · Tap to toggle half/full"
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label="Resize bottom sheet"
+            >
+              <div class="copi-sheet-handle" aria-hidden="true" />
+            </div>
+          )}
           <div
             class={`copi-header ${displayMode === 'overlay' && dock === 'float' ? 'draggable' : ''}`}
             onPointerDown={startWindowDrag}
           >
             <div class="copi-brand">
-              <CookieLogoIcon size={20} />
+              <CookieLogoIcon size={22} />
               <span class="copi-brand-title">Copi</span>
               <span
                 class={`copi-cap-pill ${adapter.capabilities.canReadHttpOnly ? 'god' : ''}`}
@@ -431,12 +705,32 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
 
             <div class="copi-header-spacer" />
 
+            <button
+              type="button"
+              class="copi-icon-btn"
+              onClick={() => setCmdOpen(true)}
+              title="Command Palette (Ctrl+K)"
+              aria-label="Open Command Palette"
+            >
+              Ctrl+K
+            </button>
+
+            <button
+              type="button"
+              class="copi-icon-btn"
+              onClick={toggleLocale}
+              title="Toggle language (EN / ID)"
+              aria-label="Toggle language"
+            >
+              {locale.toUpperCase()}
+            </button>
+
             {isPopup && adapter.togglePageOverlay && (
               <button
                 type="button"
                 class="copi-icon-btn active"
                 onClick={() => adapter.togglePageOverlay!().catch((e) => notify(String(e)))}
-                title="Munculkan / sembunyikan Floating Overlay Copi di halaman web aktif"
+                title="Toggle In-Page Floating Overlay"
               >
                 Overlay
               </button>
@@ -447,46 +741,65 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
                 type="button"
                 class="copi-icon-btn"
                 onClick={() => adapter.openDashboard!()}
-                title="Buka Full-Page Cross-Origin Dashboard di tab baru"
+                title="Open Full-Page Cross-Origin Dashboard"
               >
                 <ExternalIcon /> Full Tab
               </button>
             )}
 
             {displayMode === 'overlay' && (
-              <>
+              <div class="copi-segmented" role="group" aria-label="Panel dock position">
                 <button
                   type="button"
-                  class={`copi-icon-btn ${dock === 'float' ? 'active' : ''}`}
+                  class={`copi-seg-btn ${dock === 'float' ? 'active' : ''}`}
                   onClick={() => setDock('float')}
                   title="Floating Window"
+                  aria-label="Floating Window"
+                  aria-pressed={dock === 'float'}
                 >
-                  Float
+                  <DockFloatIcon />
                 </button>
                 <button
                   type="button"
-                  class={`copi-icon-btn ${dock === 'bottom' ? 'active' : ''}`}
+                  class={`copi-seg-btn ${dock === 'bottom' ? 'active' : ''}`}
                   onClick={() => setDock('bottom')}
                   title="Dock Bottom"
+                  aria-label="Dock Bottom"
+                  aria-pressed={dock === 'bottom'}
                 >
-                  Bottom
+                  <DockBottomIcon />
                 </button>
                 <button
                   type="button"
-                  class={`copi-icon-btn ${dock === 'right' ? 'active' : ''}`}
+                  class={`copi-seg-btn ${dock === 'right' ? 'active' : ''}`}
                   onClick={() => setDock('right')}
                   title="Dock Right"
+                  aria-label="Dock Right"
+                  aria-pressed={dock === 'right'}
                 >
-                  Right
+                  <DockRightIcon />
                 </button>
-              </>
+              </div>
+            )}
+
+            {displayMode === 'overlay' && (
+              <button
+                type="button"
+                class="copi-icon-btn copi-mobile-size-btn"
+                onClick={toggleSheetExpand}
+                title={sheetHeightVh >= 86 ? 'Shrink panel (48vh)' : 'Expand panel (95vh)'}
+                aria-label={sheetHeightVh >= 86 ? 'Shrink panel' : 'Expand panel'}
+              >
+                {sheetHeightVh >= 86 ? <CollapseSheetIcon /> : <ExpandSheetIcon />}
+              </button>
             )}
 
             <button
               type="button"
               class="copi-icon-btn"
               onClick={toggleTheme}
-              title={`Ganti ke ${theme === 'dark' ? 'Light' : 'Dark'} theme`}
+              title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} theme`}
+              aria-label={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} theme`}
             >
               <SunMoonIcon dark={theme === 'dark'} />
             </button>
@@ -496,7 +809,8 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
                 type="button"
                 class="copi-icon-btn"
                 onClick={() => setOpen(false)}
-                title="Minimize ke tombol mengambang (Alt+Shift+C)"
+                title="Minimize to floating button (Alt+Shift+C)"
+                aria-label="Minimize panel"
               >
                 <CloseIcon />
               </button>
@@ -521,11 +835,13 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
             {activeTab === 'cookies' && (
               <CookieTab
                 adapter={adapter}
+                dict={dict}
                 cookies={cookies}
                 domains={domains}
                 selectedDomain={selectedDomain}
                 currentDomain={ctx.domain}
                 freezeRules={freezeRules}
+                protectedDomains={protectedDomains}
                 searchQuery={searchQuery}
                 onSearchChange={setSearchQuery}
                 onDomainChange={(dom) => {
@@ -534,6 +850,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
                 }}
                 onRefresh={() => refreshData()}
                 onToggleFreeze={handleToggleCookieFreeze}
+                onToggleProtectDomain={handleToggleProtectDomain}
                 onNotify={notify}
                 onCopy={handleCopy}
               />
@@ -542,8 +859,11 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
             {activeTab === 'storage' && (
               <StorageTab
                 adapter={adapter}
+                dict={dict}
                 localEntries={localEntries}
                 sessionEntries={sessionEntries}
+                idbCount={idbCount}
+                cacheCount={cacheCount}
                 tabs={tabs}
                 selectedTabId={selectedTabId}
                 onSelectTab={(id) => {
@@ -552,7 +872,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
                 }}
                 freezeRules={freezeRules}
                 searchQuery={searchQuery}
-                onRefresh={() => refreshData()}
+                onRefresh={() => refreshData(undefined, selectedTabId, true)}
                 onToggleStorageFreeze={handleToggleStorageFreeze}
                 onNotify={notify}
                 onCopy={handleCopy}
@@ -561,17 +881,21 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
 
             {activeTab === 'watcher' && (
               <WatcherTab
+                dict={dict}
                 events={watcherEvents}
                 rules={freezeRules}
                 canHookPage={adapter.capabilities.canHookPage}
                 onRemoveRule={handleRemoveRule}
                 onToggleRule={handleToggleRule}
+                onFreezeFromEvent={handleFreezeFromEvent}
                 onNotify={notify}
+                onCopy={handleCopy}
               />
             )}
 
             {activeTab === 'tokens' && (
               <TokensTab
+                dict={dict}
                 cookies={cookies}
                 localEntries={localEntries}
                 sessionEntries={sessionEntries}
@@ -583,6 +907,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
             {activeTab === 'vault' && (
               <VaultTab
                 adapter={adapter}
+                dict={dict}
                 profiles={profiles}
                 cookies={cookies}
                 localEntries={localEntries}
@@ -599,7 +924,10 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
 
             {activeTab === 'network' && (
               <NetworkTab
+                dict={dict}
                 entries={networkEntries}
+                wsFrames={wsFrames}
+                mockRules={mockRules}
                 canHookPage={adapter.capabilities.canHookPage}
                 searchQuery={searchQuery}
                 onNotify={notify}
@@ -609,8 +937,24 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
 
             {activeTab === 'console' && (
               <ConsoleTab
+                dict={dict}
                 entries={consoleEntries}
                 canHookPage={adapter.capabilities.canHookPage}
+              />
+            )}
+
+            {activeTab === 'tools' && (
+              <ToolsTab
+                adapter={adapter}
+                dict={dict}
+                canHookPage={adapter.capabilities.canHookPage}
+                currentDomain={ctx.domain}
+                snippets={snippets}
+                onSaveSnippets={handleSaveSnippets}
+                onHardResetOrigin={handleHardResetOrigin}
+                onHidePanelForPicker={setHiddenForPicker}
+                onNotify={notify}
+                onCopy={handleCopy}
               />
             )}
           </div>
@@ -621,7 +965,26 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
         </div>
       )}
 
-      {toast && <div class="copi-toast">{toast}</div>}
+      <CommandPalette open={cmdOpen} dict={dict} commands={commands} onClose={() => setCmdOpen(false)} />
+
+      {toast && (
+        <div class="copi-toast" role="status">
+          <span>{toast.message}</span>
+          {toast.undo && (
+            <button
+              type="button"
+              class="copi-toast-btn"
+              onClick={() => {
+                const fn = toast.undo!.run;
+                setToast(null);
+                fn();
+              }}
+            >
+              {toast.undo.label}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

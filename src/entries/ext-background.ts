@@ -1,3 +1,4 @@
+import { DEFAULT_SNIPPETS } from '../core/page-utils';
 import type {
   CookieItem,
   CookieMutationInput,
@@ -6,6 +7,7 @@ import type {
   FreezeRule,
   SameSiteMode,
   SessionProfile,
+  SnippetItem,
   TabTarget,
 } from '../types';
 
@@ -13,6 +15,7 @@ const STORAGE_KEYS = {
   profiles: 'copi_profiles_v1',
   freezeRules: 'copi_freeze_rules_v1',
   settings: 'copi_settings_v1',
+  snippets: 'copi_snippets_v1',
 } as const;
 
 const restoringCookies = new Set<string>();
@@ -33,9 +36,43 @@ function mapChromeCookie(c: chrome.cookies.Cookie): CookieItem {
   };
 }
 
+function normalizeDomain(domain: string): string {
+  return domain.replace(/^\./, '').toLowerCase();
+}
+
 function buildCookieUrl(domain: string, path = '/', secure = true): string {
   const clean = domain.replace(/^\./, '') || 'localhost';
   return `${secure ? 'https' : 'http'}://${clean}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+function makeGuardKey(domain: string, path: string | undefined, name: string, storeId?: string): string {
+  return `${normalizeDomain(domain)}|${path || '/'}|${name}|${storeId ?? ''}`;
+}
+
+function isDomainProtected(domain: string, protectedList: string[]): boolean {
+  const clean = normalizeDomain(domain);
+  return protectedList.some((p) => {
+    const np = normalizeDomain(p);
+    return np !== '' && (clean === np || clean.endsWith(`.${np}`));
+  });
+}
+
+async function removeCookiesMatching(domainFilter: string, protectedDomains: string[]): Promise<number> {
+  const list =
+    !domainFilter || domainFilter === '*'
+      ? await chrome.cookies.getAll({})
+      : await chrome.cookies.getAll({ domain: domainFilter });
+  let removed = 0;
+  for (const c of list) {
+    if (isDomainProtected(c.domain, protectedDomains)) continue;
+    await chrome.cookies.remove({
+      url: buildCookieUrl(c.domain, c.path, c.secure),
+      name: c.name,
+      storeId: c.storeId,
+    });
+    removed++;
+  }
+  return removed;
 }
 
 async function readStorage<T>(key: string, fallback: T): Promise<T> {
@@ -70,10 +107,40 @@ async function sendToTab<T>(tabId: number, message: Record<string, unknown>): Pr
   }
 }
 
+async function updateActionBadge(tabId?: number): Promise<void> {
+  try {
+    let tab: chrome.tabs.Tab | null = null;
+    if (tabId !== undefined) tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab) tab = await getActiveHttpTab();
+    if (!tab?.id || !tab.url || !/^https?:\/\//i.test(tab.url)) {
+      chrome.action.setBadgeText({ text: '' });
+      return;
+    }
+    const host = new URL(tab.url).hostname;
+    const list = await chrome.cookies.getAll({ domain: host });
+    chrome.action.setBadgeText({ tabId: tab.id, text: list.length > 0 ? String(list.length) : '' });
+    chrome.action.setBadgeBackgroundColor({ tabId: tab.id, color: '#8b5000' });
+  } catch {
+    // Ignore badge update errors
+  }
+}
+
+chrome.tabs.onActivated.addListener((info) => {
+  updateActionBadge(info.tabId);
+});
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (changeInfo.status === 'complete' || changeInfo.url) {
+    updateActionBadge(tabId);
+  }
+});
+
 // Enforce Cookie Freeze rules at the browser level (including HttpOnly / Set-Cookie!)
+// and broadcast live cookie mutations to extension overlays/dashboards.
 chrome.cookies.onChanged.addListener(async (changeInfo) => {
   const c = changeInfo.cookie;
-  const guardKey = `${c.domain}|${c.name}`;
+  const guardKey = makeGuardKey(c.domain, c.path, c.name, c.storeId);
+  updateActionBadge();
+
   if (restoringCookies.has(guardKey)) return;
 
   const rules = await readStorage<FreezeRule[]>(STORAGE_KEYS.freezeRules, []);
@@ -84,6 +151,29 @@ chrome.cookies.onChanged.addListener(async (changeInfo) => {
       r.key === c.name &&
       (!r.domain || c.domain.replace(/^\./, '').endsWith(r.domain.replace(/^\./, ''))),
   );
+
+  // Broadcast live cookie change (including HttpOnly server Set-Cookie!)
+  const broadcastEvent = {
+    type: 'COPI_COOKIE_CHANGED',
+    event: {
+      timestamp: Date.now(),
+      target: 'cookie',
+      action: matched && matched.lockedValue !== null ? 'blocked' : changeInfo.removed ? 'remove' : 'set',
+      key: `${c.name}`,
+      before: changeInfo.removed ? c.value : null,
+      after: changeInfo.removed ? null : c.value,
+      stack: `Source: chrome.cookies.onChanged (${changeInfo.cause})\nDomain: ${c.domain}${c.path}\nHttpOnly: ${Boolean(c.httpOnly)} · Secure: ${Boolean(c.secure)}`,
+      caller: `${c.httpOnly ? '[HttpOnly] ' : ''}${c.domain} (${changeInfo.cause})`,
+      source: 'extension',
+    },
+  };
+  chrome.runtime.sendMessage(broadcastEvent).catch(() => {});
+  chrome.tabs.query({ active: true, currentWindow: true }).then((tabs) => {
+    for (const t of tabs) {
+      if (t.id !== undefined) chrome.tabs.sendMessage(t.id, broadcastEvent).catch(() => {});
+    }
+  }).catch(() => {});
+
   if (!matched) return;
 
   // If removed or mutated to different value, restore lockedValue
@@ -176,8 +266,9 @@ async function handleRpc(
     case 'COPI_SET_COOKIE': {
       const input = payload.input as CookieMutationInput;
       const domain = input.domain || 'localhost';
-      const url = input.url || buildCookieUrl(domain, input.path || '/', Boolean(input.secure));
-      const guardKey = `${domain}|${input.name}`;
+      const path = input.path || '/';
+      const url = input.url || buildCookieUrl(domain, path, Boolean(input.secure));
+      const guardKey = makeGuardKey(domain, path, input.name, input.storeId);
       restoringCookies.add(guardKey);
       try {
         await chrome.cookies.set({
@@ -185,11 +276,12 @@ async function handleRpc(
           name: input.name,
           value: input.value,
           domain: input.domain && input.domain.startsWith('.') ? input.domain : undefined,
-          path: input.path || '/',
+          path,
           secure: Boolean(input.secure),
           httpOnly: Boolean(input.httpOnly),
           sameSite: input.sameSite && input.sameSite !== 'unspecified' ? input.sameSite : undefined,
           expirationDate: input.expirationDate,
+          storeId: input.storeId,
         });
       } finally {
         setTimeout(() => restoringCookies.delete(guardKey), 300);
@@ -199,7 +291,7 @@ async function handleRpc(
 
     case 'COPI_DELETE_COOKIE': {
       const c = payload.cookie as Pick<CookieItem, 'name' | 'domain' | 'path' | 'secure' | 'storeId'>;
-      const guardKey = `${c.domain}|${c.name}`;
+      const guardKey = makeGuardKey(c.domain, c.path, c.name, c.storeId);
       restoringCookies.add(guardKey);
       try {
         await chrome.cookies.remove({
@@ -215,18 +307,8 @@ async function handleRpc(
 
     case 'COPI_CLEAR_COOKIES': {
       const domainFilter = typeof payload.domainFilter === 'string' ? payload.domainFilter : '*';
-      const list =
-        !domainFilter || domainFilter === '*'
-          ? await chrome.cookies.getAll({})
-          : await chrome.cookies.getAll({ domain: domainFilter });
-      for (const c of list) {
-        await chrome.cookies.remove({
-          url: buildCookieUrl(c.domain, c.path, c.secure),
-          name: c.name,
-          storeId: c.storeId,
-        });
-      }
-      return list.length;
+      const settings = await readStorage<Partial<CopiSettings>>(STORAGE_KEYS.settings, {});
+      return removeCookiesMatching(domainFilter, settings.protectedDomains ?? []);
     }
 
     case 'COPI_TAB_RPC': {
@@ -279,6 +361,22 @@ async function handleRpc(
     case 'COPI_SAVE_SETTINGS':
       await writeStorage(STORAGE_KEYS.settings, payload.settings ?? {});
       return true;
+
+    case 'COPI_LIST_SNIPPETS': {
+      const saved = await readStorage<SnippetItem[]>(STORAGE_KEYS.snippets, []);
+      return Array.isArray(saved) && saved.length > 0 ? saved : [...DEFAULT_SNIPPETS];
+    }
+
+    case 'COPI_SAVE_SNIPPETS':
+      await writeStorage(STORAGE_KEYS.snippets, payload.snippets ?? []);
+      return true;
+
+    case 'COPI_CLEAR_UNPROTECTED': {
+      const protectedList = Array.isArray(payload.protectedDomains)
+        ? payload.protectedDomains.map((d) => String(d)).filter(Boolean)
+        : [];
+      return removeCookiesMatching('*', protectedList);
+    }
 
     case 'COPI_OPEN_DASHBOARD': {
       await chrome.tabs.create({ url: chrome.runtime.getURL('dashboard.html') });

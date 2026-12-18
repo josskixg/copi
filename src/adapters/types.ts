@@ -9,6 +9,7 @@ import type {
   IndexedDbInfo,
   IndexedDbRecord,
   SessionProfile,
+  SnippetItem,
   StorageEntry,
   TabTarget,
 } from '../types';
@@ -21,7 +22,9 @@ export interface RuntimeContextInfo {
 
 export const DEFAULT_COPI_SETTINGS: CopiSettings = {
   theme: 'dark',
+  locale: 'en',
   autoAttachDomains: [],
+  protectedDomains: [],
   watcherEnabled: true,
   networkEnabled: true,
   consoleEnabled: true,
@@ -63,6 +66,11 @@ export interface CopiAdapter {
 
   getSettings(): Promise<CopiSettings>;
   saveSettings(settings: CopiSettings): Promise<void>;
+
+  listSnippets(): Promise<SnippetItem[]>;
+  saveSnippets(snippets: SnippetItem[]): Promise<void>;
+
+  clearUnprotectedCookies?(protectedDomains: string[]): Promise<number>;
 
   openDashboard?: () => Promise<void>;
   togglePageOverlay?: () => Promise<void>;

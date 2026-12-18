@@ -1,6 +1,8 @@
 import type { JSX } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { CopiAdapter } from '../../adapters/types';
+import type { I18nDict } from '../../core/i18n';
+import { formatBytes } from '../../core/page-utils';
 import type {
   CacheBucketInfo,
   FreezeRule,
@@ -9,13 +11,16 @@ import type {
   StorageEntry,
   TabTarget,
 } from '../../types';
-import { LockIcon, PlusIcon, RefreshIcon, TrashIcon } from '../icons';
+import { CopyIcon, LockIcon, PlusIcon, RefreshIcon, TrashIcon } from '../icons';
 import { ValueInspector } from './ValueInspector';
 
 interface StorageTabProps {
   adapter: CopiAdapter;
+  dict: I18nDict;
   localEntries: StorageEntry[];
   sessionEntries: StorageEntry[];
+  idbCount: number;
+  cacheCount: number;
   tabs: TabTarget[];
   selectedTabId: number | undefined;
   onSelectTab: (tabId: number) => void;
@@ -23,7 +28,7 @@ interface StorageTabProps {
   searchQuery: string;
   onRefresh: () => Promise<void>;
   onToggleStorageFreeze: (target: 'localStorage' | 'sessionStorage', entry: StorageEntry) => Promise<void>;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string, undo?: { label: string; run: () => Promise<void> }) => void;
   onCopy: (text: string, label?: string) => void;
 }
 
@@ -31,8 +36,11 @@ type StorageSubTab = 'localStorage' | 'sessionStorage' | 'indexedDB' | 'cache';
 
 export function StorageTab({
   adapter,
+  dict,
   localEntries,
   sessionEntries,
+  idbCount,
+  cacheCount,
   tabs,
   selectedTabId,
   onSelectTab,
@@ -47,16 +55,14 @@ export function StorageTab({
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ key: string; value: string; isNew: boolean } | null>(null);
 
-  // IndexedDB state
   const [dbs, setDbs] = useState<IndexedDbInfo[]>([]);
   const [activeDb, setActiveDb] = useState<string | null>(null);
   const [activeStore, setActiveStore] = useState<string | null>(null);
   const [records, setRecords] = useState<IndexedDbRecord[]>([]);
   const [selectedRecordIdx, setSelectedRecordIdx] = useState<number>(0);
-  const [idbNewJson, setIdbNewJson] = useState<string>('');
-  const [showIdbAdd, setShowIdbAdd] = useState(false);
+  const [idbSearch, setIdbSearch] = useState('');
+  const [idbEditor, setIdbEditor] = useState<{ text: string; rawKey?: IDBValidKey } | null>(null);
 
-  // Cache API state
   const [cachesList, setCachesList] = useState<CacheBucketInfo[]>([]);
   const [activeCache, setActiveCache] = useState<string | null>(null);
 
@@ -71,15 +77,13 @@ export function StorageTab({
       if (idbList.length > 0 && !activeDb) {
         const firstDb = idbList[0];
         setActiveDb(firstDb.name);
-        if (firstDb.stores.length > 0) {
-          setActiveStore(firstDb.stores[0].name);
-        }
+        if (firstDb.stores.length > 0) setActiveStore(firstDb.stores[0].name);
       }
       if (cacheList.length > 0 && !activeCache) {
         setActiveCache(cacheList[0].name);
       }
     } catch {
-      // Ignore if tab cannot be reached
+      // Ignore unreachable tab
     }
   };
 
@@ -96,18 +100,31 @@ export function StorageTab({
         .then((recs) => {
           setRecords(recs);
           setSelectedRecordIdx(0);
+          setIdbEditor(null);
         })
         .catch(() => setRecords([]));
     }
   }, [subTab, activeDb, activeStore, selectedTabId]);
 
   const kvList = subTab === 'localStorage' ? localEntries : sessionEntries;
+  const localBytes = useMemo(() => localEntries.reduce((s, e) => s + e.size, 0), [localEntries]);
+  const sessionBytes = useMemo(() => sessionEntries.reduce((s, e) => s + e.size, 0), [sessionEntries]);
+  const activeBytes = subTab === 'localStorage' ? localBytes : sessionBytes;
+  const QUOTA_APPROX = 5 * 1024 * 1024;
 
   const filteredKv = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return kvList;
     return kvList.filter((e) => e.key.toLowerCase().includes(q) || e.value.toLowerCase().includes(q));
   }, [kvList, searchQuery]);
+
+  const filteredRecords = useMemo(() => {
+    const q = idbSearch.trim().toLowerCase();
+    if (!q) return records;
+    return records.filter(
+      (r) => r.key.toLowerCase().includes(q) || JSON.stringify(r.value).toLowerCase().includes(q),
+    );
+  }, [records, idbSearch]);
 
   const selectedEntry = useMemo(() => {
     if (!filteredKv.length) return null;
@@ -123,7 +140,7 @@ export function StorageTab({
 
   const handleSaveKv = async () => {
     if (!editing || !editing.key.trim()) {
-      onNotify('Key wajib diisi.');
+      onNotify('Key is required.');
       return;
     }
     const area = subTab === 'sessionStorage' ? 'sessionStorage' : 'localStorage';
@@ -131,43 +148,60 @@ export function StorageTab({
       await adapter.setStorageItem(area, editing.key.trim(), editing.value, selectedTabId);
       setEditing(null);
       await onRefresh();
-      onNotify(`${area}["${editing.key.trim()}"] disimpan.`);
+      onNotify(`Saved ${area}["${editing.key.trim()}"].`);
     } catch (err) {
-      onNotify(`Gagal simpan: ${err instanceof Error ? err.message : String(err)}`);
+      onNotify(`Save failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
-  const handleDeleteKv = async (key: string) => {
+  const handleDeleteKv = async (entry: StorageEntry) => {
     const area = subTab === 'sessionStorage' ? 'sessionStorage' : 'localStorage';
-    await adapter.removeStorageItem(area, key, selectedTabId);
+    await adapter.removeStorageItem(area, entry.key, selectedTabId);
     await onRefresh();
-    onNotify(`"${key}" dihapus dari ${area}.`);
+    onNotify(`Removed "${entry.key}" from ${area}.`, {
+      label: dict.undo,
+      run: async () => {
+        await adapter.setStorageItem(area, entry.key, entry.value, selectedTabId);
+        await onRefresh();
+        onNotify(`Restored "${entry.key}".`);
+      },
+    });
   };
 
   const handleClearKv = async () => {
     const area = subTab === 'sessionStorage' ? 'sessionStorage' : 'localStorage';
-    if (!confirm(`Kosongkan semua key di ${area}?`)) return;
+    const snapshot = [...kvList];
+    if (!confirm(`Clear all ${snapshot.length} items from ${area}?`)) return;
     await adapter.clearStorage(area, selectedTabId);
     await onRefresh();
-    onNotify(`${area} dikosongkan.`);
+    onNotify(`Cleared ${area}.`, {
+      label: dict.undo,
+      run: async () => {
+        for (const item of snapshot) {
+          await adapter.setStorageItem(area, item.key, item.value, selectedTabId);
+        }
+        await onRefresh();
+        onNotify(`Restored ${snapshot.length} items to ${area}.`);
+      },
+    });
   };
 
-  const handleAddIdbRecord = async () => {
-    if (!activeDb || !activeStore) return;
+  const handleSaveIdbJson = async () => {
+    if (!activeDb || !activeStore || idbEditor === null) return;
     try {
-      const parsed = JSON.parse(idbNewJson);
-      await adapter.putIndexedDbRecord(activeDb, activeStore, parsed, undefined, selectedTabId);
-      setShowIdbAdd(false);
-      setIdbNewJson('');
+      const parsed = JSON.parse(idbEditor.text);
+      await adapter.putIndexedDbRecord(activeDb, activeStore, parsed, idbEditor.rawKey, selectedTabId);
+      setIdbEditor(null);
       const recs = await adapter.readIndexedDbRecords(activeDb, activeStore, selectedTabId);
       setRecords(recs);
-      onNotify('Record IndexedDB disimpan.');
+      onNotify('IndexedDB record saved.');
     } catch (err) {
-      onNotify(`JSON tidak valid / gagal simpan: ${err instanceof Error ? err.message : String(err)}`);
+      onNotify(`Invalid JSON / save failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
   const activeCacheBucket = cachesList.find((c) => c.name === activeCache) ?? cachesList[0] ?? null;
+  const activeRecord = filteredRecords[selectedRecordIdx] ?? filteredRecords[0] ?? null;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
@@ -192,14 +226,14 @@ export function StorageTab({
             class={`copi-subtab ${subTab === 'indexedDB' ? 'active' : ''}`}
             onClick={() => setSubTab('indexedDB')}
           >
-            IndexedDB ({dbs.length})
+            IndexedDB ({dbs.length || idbCount})
           </button>
           <button
             type="button"
             class={`copi-subtab ${subTab === 'cache' ? 'active' : ''}`}
             onClick={() => setSubTab('cache')}
           >
-            Cache API ({cachesList.length})
+            Cache API ({cachesList.length || cacheCount})
           </button>
         </div>
 
@@ -208,12 +242,11 @@ export function StorageTab({
             class="copi-select"
             value={selectedTabId ?? tabs[0].id}
             onChange={(e) => onSelectTab(Number((e.target as HTMLSelectElement).value))}
-            title="Pilih tab browser target untuk inspeksi storage"
             style={{ maxWidth: '220px' }}
           >
             {tabs.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.active ? '★ ' : ''}{t.origin} — {t.title.slice(0, 24)}
+                {t.active ? '★ ' : ''}{t.origin} — {t.title.slice(0, 22)}
               </option>
             ))}
           </select>
@@ -227,16 +260,17 @@ export function StorageTab({
                 class="copi-btn primary sm"
                 onClick={() => setEditing({ key: '', value: '', isNew: true })}
               >
-                <PlusIcon /> Add
+                <PlusIcon /> {dict.add}
               </button>
-              <button type="button" class="copi-btn danger sm" onClick={handleClearKv}>
-                <TrashIcon /> Clear
+              <button type="button" class="copi-btn danger sm" disabled={kvList.length === 0} onClick={handleClearKv}>
+                <TrashIcon /> {dict.clear}
               </button>
             </>
           )}
           <button
             type="button"
             class="copi-btn sm"
+            aria-label={dict.refresh}
             onClick={() => {
               onRefresh();
               if (subTab === 'indexedDB' || subTab === 'cache') loadIdbAndCache();
@@ -248,10 +282,25 @@ export function StorageTab({
       </div>
 
       {(subTab === 'localStorage' || subTab === 'sessionStorage') && (
+        <div class="copi-quota-strip">
+          <div class="copi-quota-row">
+            <span>{subTab} usage: <b>{formatBytes(activeBytes)}</b> / ~5 MB typical limit</span>
+            <span>{kvList.length} keys</span>
+          </div>
+          <div class="copi-progress">
+            <div
+              class={`copi-progress-fill ${activeBytes > QUOTA_APPROX * 0.85 ? 'error' : activeBytes > QUOTA_APPROX * 0.6 ? 'warn' : ''}`}
+              style={{ width: `${Math.min(100, Math.max(1, (activeBytes / QUOTA_APPROX) * 100))}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {(subTab === 'localStorage' || subTab === 'sessionStorage') && (
         <div class="copi-split">
           <div class="copi-list-pane">
             {filteredKv.length === 0 ? (
-              <div class="copi-empty">Tidak ada item di {subTab}.</div>
+              <div class="copi-empty">No items in {subTab}.</div>
             ) : (
               filteredKv.map((entry) => {
                 const frozen = isKeyFrozen(subTab, entry.key);
@@ -264,14 +313,14 @@ export function StorageTab({
                   >
                     <div class="copi-row-top">
                       <span class="copi-row-name">{entry.key}</span>
-                      <span style={{ marginLeft: 'auto', fontSize: '10px', color: 'var(--text-2)' }}>
+                      <span style={{ marginLeft: 'auto', fontSize: '10.5px', color: 'var(--md-on-surface-muted)', fontVariantNumeric: 'tabular-nums' }}>
                         {entry.size} B
                       </span>
                     </div>
                     <div class="copi-row-val">{entry.value || '(empty)'}</div>
                     {frozen && (
                       <div class="copi-row-badges">
-                        <span class="copi-badge sky">Frozen</span>
+                        <span class="copi-badge sky">{dict.frozen}</span>
                       </div>
                     )}
                   </div>
@@ -283,8 +332,8 @@ export function StorageTab({
             {editing ? (
               <div class="copi-card">
                 <div class="copi-card-title">
-                  <span>{editing.isNew ? `Tambah ${subTab}` : `Edit ${editing.key}`}</span>
-                  <button type="button" class="copi-btn sm" onClick={() => setEditing(null)}>Batal</button>
+                  <span>{editing.isNew ? `Add ${subTab}` : `${dict.edit} ${editing.key}`}</span>
+                  <button type="button" class="copi-btn sm" onClick={() => setEditing(null)}>{dict.cancel}</button>
                 </div>
                 <div class="copi-form-grid">
                   <label class="copi-field full">
@@ -306,15 +355,15 @@ export function StorageTab({
                     />
                   </label>
                 </div>
-                <div style={{ marginTop: '8px' }}>
-                  <button type="button" class="copi-btn primary" onClick={handleSaveKv}>Simpan</button>
+                <div style={{ marginTop: '10px' }}>
+                  <button type="button" class="copi-btn primary" onClick={handleSaveKv}>{dict.save}</button>
                 </div>
               </div>
             ) : selectedEntry ? (
               <div>
                 <div class="copi-card">
                   <div class="copi-card-title">
-                    <span style={{ color: 'var(--accent)', textTransform: 'none', fontSize: '13px', fontFamily: 'var(--mono)' }}>
+                    <span style={{ color: 'var(--md-primary)', textTransform: 'none', fontSize: '13.5px', fontFamily: 'var(--md-mono)' }}>
                       {selectedEntry.key}
                     </span>
                     <div style={{ display: 'flex', gap: '5px' }}>
@@ -324,28 +373,28 @@ export function StorageTab({
                         onClick={() => onToggleStorageFreeze(subTab, selectedEntry)}
                       >
                         <LockIcon locked={isKeyFrozen(subTab, selectedEntry.key)} />
-                        {isKeyFrozen(subTab, selectedEntry.key) ? 'Frozen' : 'Freeze'}
+                        {isKeyFrozen(subTab, selectedEntry.key) ? dict.frozen : dict.freeze}
                       </button>
                       <button
                         type="button"
                         class="copi-btn sm"
                         onClick={() => setEditing({ key: selectedEntry.key, value: selectedEntry.value, isNew: false })}
                       >
-                        Edit
+                        {dict.edit}
                       </button>
-                      <button type="button" class="copi-btn danger sm" onClick={() => handleDeleteKv(selectedEntry.key)}>
+                      <button type="button" class="copi-btn danger sm" aria-label={dict.delete} onClick={() => handleDeleteKv(selectedEntry)}>
                         <TrashIcon />
                       </button>
                     </div>
                   </div>
-                  <div style={{ fontSize: '11px', color: 'var(--text-2)' }}>
+                  <div style={{ fontSize: '11.5px', color: 'var(--md-on-surface-muted)' }}>
                     Area: {subTab} · Size: {selectedEntry.size} chars
                   </div>
                 </div>
                 <ValueInspector value={selectedEntry.value} onCopy={onCopy} />
               </div>
             ) : (
-              <div class="copi-empty">Pilih key untuk inspeksi &amp; Auto-Decode.</div>
+              <div class="copi-empty">Select a key to inspect &amp; auto-decode.</div>
             )}
           </div>
         </div>
@@ -355,23 +404,24 @@ export function StorageTab({
         <div class="copi-split">
           <div class="copi-list-pane">
             {dbs.length === 0 ? (
-              <div class="copi-empty">Tidak ada database IndexedDB terdeteksi (atau browser tidak mendukung indexedDB.databases()).</div>
+              <div class="copi-empty">No IndexedDB databases found.</div>
             ) : (
               dbs.map((db) => (
-                <div key={db.name} class="copi-card" style={{ padding: '8px', marginBottom: '6px' }}>
+                <div key={db.name} class="copi-card" style={{ padding: '10px', marginBottom: '8px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-                    <b style={{ fontFamily: 'var(--mono)', fontSize: '12px' }}>{db.name}</b>
+                    <b style={{ fontFamily: 'var(--md-mono)', fontSize: '12px' }}>{db.name}</b>
                     <span class="copi-badge muted">v{db.version}</span>
                     <button
                       type="button"
                       class="copi-btn danger sm"
                       style={{ marginLeft: 'auto' }}
+                      aria-label={`Delete ${db.name}`}
                       onClick={async () => {
-                        if (!confirm(`Hapus database IndexedDB "${db.name}"?`)) return;
+                        if (!confirm(`Delete IndexedDB database "${db.name}"?`)) return;
                         await adapter.deleteIndexedDbDatabase(db.name, selectedTabId);
                         await loadIdbAndCache();
                         setRecords([]);
-                        onNotify(`DB "${db.name}" dihapus.`);
+                        onNotify(`Deleted DB "${db.name}".`);
                       }}
                     >
                       <TrashIcon />
@@ -399,92 +449,123 @@ export function StorageTab({
           <div class="copi-detail-pane">
             {activeDb && activeStore ? (
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>
-                  <span style={{ fontFamily: 'var(--mono)', fontWeight: 700, color: 'var(--accent)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                  <span style={{ fontFamily: 'var(--md-mono)', fontWeight: 600, color: 'var(--md-primary)' }}>
                     {activeDb} / {activeStore}
                   </span>
+                  <input
+                    class="copi-input"
+                    placeholder="Filter records…"
+                    value={idbSearch}
+                    onInput={(e) => setIdbSearch((e.target as HTMLInputElement).value)}
+                    style={{ maxWidth: '160px', padding: '5px 10px', marginLeft: 'auto' }}
+                  />
+                  <button
+                    type="button"
+                    class="copi-btn sm"
+                    onClick={() => onCopy(JSON.stringify(filteredRecords.map((r) => r.value), null, 2), 'Store JSON copied')}
+                  >
+                    <CopyIcon /> Export
+                  </button>
                   <button
                     type="button"
                     class="copi-btn primary sm"
-                    style={{ marginLeft: 'auto' }}
-                    onClick={() => setShowIdbAdd(!showIdbAdd)}
+                    onClick={() => setIdbEditor({ text: '{\n  \n}' })}
                   >
-                    <PlusIcon /> Put JSON
+                    <PlusIcon /> Put
                   </button>
                 </div>
 
-                {showIdbAdd && (
+                {idbEditor !== null && (
                   <div class="copi-card">
-                    <div class="copi-label" style={{ marginBottom: '4px' }}>JSON Object untuk put()</div>
+                    <div class="copi-card-title">
+                      <span>Edit / Put IndexedDB Record (JSON){idbEditor.rawKey !== undefined ? ` · key: ${String(idbEditor.rawKey)}` : ''}</span>
+                      <button type="button" class="copi-btn sm" onClick={() => setIdbEditor(null)}>{dict.cancel}</button>
+                    </div>
                     <textarea
                       class="copi-textarea"
-                      value={idbNewJson}
-                      onInput={(e) => setIdbNewJson((e.target as HTMLTextAreaElement).value)}
-                      placeholder='{"id": 1, "name": "pookie"}'
+                      style={{ minHeight: '130px' }}
+                      value={idbEditor.text}
+                      onInput={(e) => setIdbEditor({ ...idbEditor, text: (e.target as HTMLTextAreaElement).value })}
                     />
-                    <div style={{ marginTop: '6px', display: 'flex', gap: '6px' }}>
-                      <button type="button" class="copi-btn primary sm" onClick={handleAddIdbRecord}>Simpan</button>
-                      <button type="button" class="copi-btn sm" onClick={() => setShowIdbAdd(false)}>Tutup</button>
+                    <div style={{ marginTop: '8px' }}>
+                      <button type="button" class="copi-btn primary sm" onClick={handleSaveIdbJson}>{dict.save}</button>
                     </div>
                   </div>
                 )}
 
-                {records.length === 0 ? (
-                  <div class="copi-empty">Object store kosong.</div>
+                {filteredRecords.length === 0 ? (
+                  <div class="copi-empty">No matching records.</div>
                 ) : (
                   <div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginBottom: '8px' }}>
-                      {records.map((r, i) => (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', marginBottom: '10px' }}>
+                      {filteredRecords.map((r, i) => (
                         <button
                           key={`${r.key}-${i}`}
                           type="button"
-                          class={`copi-btn sm ${selectedRecordIdx === i ? 'primary' : ''}`}
-                          onClick={() => setSelectedRecordIdx(i)}
+                          class={`copi-btn sm ${activeRecord?.key === r.key ? 'primary' : ''}`}
+                          onClick={() => {
+                            setSelectedRecordIdx(i);
+                            setIdbEditor(null);
+                          }}
                         >
                           key: {r.key}
                         </button>
                       ))}
                     </div>
-                    {records[selectedRecordIdx] && (
+                    {activeRecord && (
                       <div class="copi-card">
                         <div class="copi-card-title">
-                          <span>Record key: {records[selectedRecordIdx].key}</span>
+                          <span>Record key: {activeRecord.key}</span>
                           <div style={{ display: 'flex', gap: '5px' }}>
                             <button
                               type="button"
                               class="copi-btn sm"
-                              onClick={() => onCopy(JSON.stringify(records[selectedRecordIdx].value, null, 2), 'Record JSON copied')}
+                              onClick={() =>
+                                setIdbEditor({
+                                  text: JSON.stringify(activeRecord.value, null, 2),
+                                  rawKey: activeRecord.rawKey as IDBValidKey,
+                                })
+                              }
                             >
-                              Copy JSON
+                              {dict.edit}
+                            </button>
+                            <button
+                              type="button"
+                              class="copi-btn sm"
+                              onClick={() => onCopy(JSON.stringify(activeRecord.value, null, 2), 'Record JSON copied')}
+                            >
+                              <CopyIcon />
                             </button>
                             <button
                               type="button"
                               class="copi-btn danger sm"
+                              aria-label={dict.delete}
                               onClick={async () => {
                                 await adapter.deleteIndexedDbRecord(
                                   activeDb,
                                   activeStore,
-                                  records[selectedRecordIdx].rawKey as IDBValidKey,
+                                  activeRecord.rawKey as IDBValidKey,
                                   selectedTabId,
                                 );
                                 const next = await adapter.readIndexedDbRecords(activeDb, activeStore, selectedTabId);
                                 setRecords(next);
                                 setSelectedRecordIdx(0);
-                                onNotify('Record dihapus.');
+                                onNotify('Record deleted.');
                               }}
                             >
                               <TrashIcon />
                             </button>
                           </div>
                         </div>
-                        <pre class="copi-pre">{JSON.stringify(records[selectedRecordIdx].value, null, 2)}</pre>
+                        <pre class="copi-pre">{JSON.stringify(activeRecord.value, null, 2)}</pre>
                       </div>
                     )}
                   </div>
                 )}
               </div>
             ) : (
-              <div class="copi-empty">Pilih object store IndexedDB di sebelah kiri.</div>
+              <div class="copi-empty">Select an IndexedDB object store on the left.</div>
             )}
           </div>
         </div>
@@ -494,7 +575,7 @@ export function StorageTab({
         <div class="copi-split">
           <div class="copi-list-pane">
             {cachesList.length === 0 ? (
-              <div class="copi-empty">Tidak ada Cache Storage aktif di origin ini.</div>
+              <div class="copi-empty">No Cache Storage buckets found.</div>
             ) : (
               cachesList.map((bucket) => (
                 <div
@@ -513,8 +594,8 @@ export function StorageTab({
           <div class="copi-detail-pane">
             {activeCacheBucket ? (
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', marginBottom: '8px' }}>
-                  <b style={{ fontFamily: 'var(--mono)' }}>{activeCacheBucket.name}</b>
+                <div style={{ display: 'flex', alignItems: 'center', marginBottom: '10px' }}>
+                  <b style={{ fontFamily: 'var(--md-mono)' }}>{activeCacheBucket.name}</b>
                   <button
                     type="button"
                     class="copi-btn danger sm"
@@ -522,39 +603,40 @@ export function StorageTab({
                     onClick={async () => {
                       await adapter.deleteCacheBucket(activeCacheBucket.name, selectedTabId);
                       await loadIdbAndCache();
-                      onNotify(`Cache "${activeCacheBucket.name}" dihapus.`);
+                      onNotify(`Deleted cache "${activeCacheBucket.name}".`);
                     }}
                   >
-                    <TrashIcon /> Hapus Bucket
+                    <TrashIcon /> Delete Bucket
                   </button>
                 </div>
                 {activeCacheBucket.entries.map((entry) => (
-                  <div key={entry.url} class="copi-card" style={{ padding: '8px' }}>
+                  <div key={entry.url} class="copi-card" style={{ padding: '10px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <span class="copi-badge green">{entry.status}</span>
                       <span class="copi-badge muted">{entry.method}</span>
-                      <span style={{ fontSize: '11px', color: 'var(--text-2)' }}>{entry.contentType}</span>
+                      <span style={{ fontSize: '11px', color: 'var(--md-on-surface-muted)' }}>{entry.contentType}</span>
                       <button
                         type="button"
                         class="copi-btn danger sm"
                         style={{ marginLeft: 'auto' }}
+                        aria-label="Delete cache entry"
                         onClick={async () => {
                           await adapter.deleteCacheEntry(activeCacheBucket.name, entry.url, selectedTabId);
                           await loadIdbAndCache();
-                          onNotify('Entry cache dihapus.');
+                          onNotify('Cache entry removed.');
                         }}
                       >
                         <TrashIcon />
                       </button>
                     </div>
-                    <div style={{ fontFamily: 'var(--mono)', fontSize: '11px', marginTop: '4px', wordBreak: 'break-all' }}>
+                    <div style={{ fontFamily: 'var(--md-mono)', fontSize: '11.5px', marginTop: '4px', overflowWrap: 'anywhere' }}>
                       {entry.url}
                     </div>
                   </div>
                 ))}
               </div>
             ) : (
-              <div class="copi-empty">Pilih bucket Cache API.</div>
+              <div class="copi-empty">Select a Cache API bucket.</div>
             )}
           </div>
         </div>

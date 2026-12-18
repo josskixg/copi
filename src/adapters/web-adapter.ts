@@ -8,6 +8,7 @@ import {
   putIndexedDbRecord,
   readIndexedDbRecords,
 } from '../core/indexeddb-cache';
+import { DEFAULT_SNIPPETS } from '../core/page-utils';
 import { sharedWatcher } from '../core/watcher';
 import type {
   AdapterCapabilities,
@@ -21,6 +22,7 @@ import type {
   IndexedDbRecord,
   SameSiteMode,
   SessionProfile,
+  SnippetItem,
   StorageEntry,
   TabTarget,
 } from '../types';
@@ -28,6 +30,7 @@ import { type CopiAdapter, DEFAULT_COPI_SETTINGS, type RuntimeContextInfo } from
 
 const PROFILES_KEY = '__copi_profiles_v1__';
 const SETTINGS_KEY = '__copi_settings_v1__';
+const SNIPPETS_KEY = '__copi_snippets_v1__';
 
 interface CookieStoreLike {
   getAll(): Promise<
@@ -385,5 +388,14 @@ export class WebAdapter implements CopiAdapter {
 
   async saveSettings(settings: CopiSettings): Promise<void> {
     await this.writeKv(SETTINGS_KEY, settings);
+  }
+
+  async listSnippets(): Promise<SnippetItem[]> {
+    const list = await this.readKv<SnippetItem[]>(SNIPPETS_KEY, []);
+    return Array.isArray(list) && list.length > 0 ? list : [...DEFAULT_SNIPPETS];
+  }
+
+  async saveSnippets(snippets: SnippetItem[]): Promise<void> {
+    await this.writeKv(SNIPPETS_KEY, snippets);
   }
 }

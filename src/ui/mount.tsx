@@ -6,6 +6,9 @@ import { sharedWatcher } from '../core/watcher';
 import { App } from './App';
 import { COPI_STYLES } from './styles';
 
+declare const __COPI_VERSION__: string | undefined;
+const COPI_VERSION = typeof __COPI_VERSION__ === 'string' ? __COPI_VERSION__ : '1.0.0';
+
 const HOST_ELEMENT_ID = 'copi-cookie-pookie-host';
 
 export interface MountOptions {
@@ -41,7 +44,7 @@ export function mountCopi(options: MountOptions): CopiController {
 
   const host = document.createElement('div');
   host.id = HOST_ELEMENT_ID;
-  host.setAttribute('data-copi-version', '1.0.0');
+  host.setAttribute('data-copi-version', COPI_VERSION);
 
   const shadow = host.attachShadow({ mode: 'open' });
   const styleEl = document.createElement('style');

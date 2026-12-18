@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "bun run scripts/build.ts",
+    "package": "bun run scripts/package-release.ts",
     "dev": "bun run scripts/dev.ts",
     "typecheck": "bunx tsc --noEmit",
     "test": "bun test"

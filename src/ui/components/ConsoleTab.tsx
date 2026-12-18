@@ -1,14 +1,16 @@
 import type { JSX } from 'preact';
 import { useState } from 'preact/hooks';
 import { sharedConsoleHook } from '../../core/console-hook';
+import type { I18nDict } from '../../core/i18n';
 import type { ConsoleEntry } from '../../types';
 
 interface ConsoleTabProps {
+  dict: I18nDict;
   entries: ConsoleEntry[];
   canHookPage: boolean;
 }
 
-export function ConsoleTab({ entries, canHookPage }: ConsoleTabProps): JSX.Element {
+export function ConsoleTab({ dict, entries, canHookPage }: ConsoleTabProps): JSX.Element {
   const [input, setInput] = useState('');
   const [history, setHistory] = useState<string[]>([]);
   const [histIdx, setHistIdx] = useState(-1);
@@ -35,8 +37,8 @@ export function ConsoleTab({ entries, canHookPage }: ConsoleTabProps): JSX.Eleme
         >
           {sharedConsoleHook.isInstalled() ? '● Hook Active' : 'Enable Console Capture'}
         </button>
-        <button type="button" class="copi-btn sm" onClick={() => sharedConsoleHook.clear()}>
-          Clear ({entries.length})
+        <button type="button" class="copi-btn danger sm" disabled={entries.length === 0} onClick={() => sharedConsoleHook.clear()}>
+          {dict.clear} ({entries.length})
         </button>
         {canHookPage && (
           <div style={{ marginLeft: 'auto', display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
@@ -61,12 +63,12 @@ export function ConsoleTab({ entries, canHookPage }: ConsoleTabProps): JSX.Eleme
       <div class="copi-console-log">
         {entries.length === 0 ? (
           <div class="copi-empty">
-            Console siap. Ketik ekspresi JS di bawah (misal <code>document.cookie</code>, <code>location.href</code>).
+            {dict.consoleReady} <code>document.cookie</code>, <code>location.href</code>
           </div>
         ) : (
           entries.map((entry) => (
             <div key={entry.id} class={`copi-console-line ${entry.level}`}>
-              <span style={{ color: 'var(--text-2)', marginRight: '8px', fontSize: '10px' }}>
+              <span style={{ color: 'var(--md-on-surface-muted)', marginRight: '8px', fontSize: '10.5px', fontVariantNumeric: 'tabular-nums' }}>
                 {new Date(entry.timestamp).toLocaleTimeString()}
               </span>
               {entry.text}
@@ -78,8 +80,8 @@ export function ConsoleTab({ entries, canHookPage }: ConsoleTabProps): JSX.Eleme
       <div class="copi-console-input-bar">
         <input
           class="copi-input"
-          style={{ flex: 1, fontFamily: 'var(--mono)' }}
-          placeholder="Evaluate JavaScript expression… (Enter untuk jalankan)"
+          style={{ flex: 1, fontFamily: 'var(--md-mono)' }}
+          placeholder={dict.consolePlaceholder}
           value={input}
           onInput={(e) => setInput((e.target as HTMLInputElement).value)}
           onKeyDown={(e) => {
@@ -100,7 +102,7 @@ export function ConsoleTab({ entries, canHookPage }: ConsoleTabProps): JSX.Eleme
           }}
         />
         <button type="button" class="copi-btn primary" onClick={run}>
-          Run
+          {dict.run}
         </button>
       </div>
     </div>

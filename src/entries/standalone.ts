@@ -4,6 +4,9 @@ import { sharedNetworkHook } from '../core/network';
 import { sharedWatcher } from '../core/watcher';
 import { type CopiController, mountCopi } from '../ui/mount';
 
+declare const __COPI_VERSION__: string | undefined;
+const COPI_VERSION = typeof __COPI_VERSION__ === 'string' ? __COPI_VERSION__ : '1.0.0';
+
 interface CopiGlobalApi {
   version: string;
   controller: CopiController;
@@ -38,7 +41,7 @@ declare global {
     });
 
     window.__COPI__ = {
-      version: '1.0.0',
+      version: COPI_VERSION,
       controller,
       toggle: () => controller.toggle(),
       destroy: () => {

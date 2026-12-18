@@ -10,6 +10,7 @@ import type {
   IndexedDbInfo,
   IndexedDbRecord,
   SessionProfile,
+  SnippetItem,
   StorageEntry,
   TabTarget,
 } from '../types';
@@ -235,6 +236,18 @@ export class ExtensionBridgeAdapter implements CopiAdapter {
 
   async saveSettings(settings: CopiSettings): Promise<void> {
     await sendBg('COPI_SAVE_SETTINGS', { settings });
+  }
+
+  async listSnippets(): Promise<SnippetItem[]> {
+    return sendBg<SnippetItem[]>('COPI_LIST_SNIPPETS');
+  }
+
+  async saveSnippets(snippets: SnippetItem[]): Promise<void> {
+    await sendBg('COPI_SAVE_SNIPPETS', { snippets });
+  }
+
+  async clearUnprotectedCookies(protectedDomains: string[]): Promise<number> {
+    return sendBg<number>('COPI_CLEAR_UNPROTECTED', { protectedDomains });
   }
 
   async openDashboard(): Promise<void> {

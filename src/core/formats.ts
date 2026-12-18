@@ -6,6 +6,10 @@ export type ExportFormat =
   | 'header'
   | 'curl'
   | 'python'
+  | 'playwright'
+  | 'puppeteer'
+  | 'go'
+  | 'powershell'
   | 'copi-bundle';
 
 function normalizeSameSite(val: unknown): SameSiteMode {
@@ -102,17 +106,211 @@ export function exportSessionBundle(input: {
   return JSON.stringify(bundle, null, 2);
 }
 
+function mapPlaywrightSameSite(mode?: SameSiteMode): 'Strict' | 'Lax' | 'None' {
+  if (mode === 'strict') return 'Strict';
+  if (mode === 'no_restriction') return 'None';
+  return 'Lax';
+}
+
+export function exportPlaywrightSnippet(cookies: CookieItem[]): string {
+  const mapped = cookies.map((c) => ({
+    name: c.name,
+    value: c.value,
+    domain: c.domain || 'localhost',
+    path: c.path || '/',
+    httpOnly: Boolean(c.httpOnly),
+    secure: Boolean(c.secure),
+    sameSite: mapPlaywrightSameSite(c.sameSite),
+    ...(c.expirationDate ? { expires: Math.floor(c.expirationDate) } : {}),
+  }));
+  return `// Playwright (Node.js / TS)\nawait context.addCookies(${JSON.stringify(mapped, null, 2)});`;
+}
+
+export function exportPuppeteerSnippet(cookies: CookieItem[], url: string): string {
+  const mapped = cookies.map((c) => ({
+    name: c.name,
+    value: c.value,
+    url,
+    domain: c.domain || 'localhost',
+    path: c.path || '/',
+    httpOnly: Boolean(c.httpOnly),
+    secure: Boolean(c.secure),
+    sameSite: mapPlaywrightSameSite(c.sameSite),
+    ...(c.expirationDate ? { expires: Math.floor(c.expirationDate) } : {}),
+  }));
+  return `// Puppeteer\nawait page.setCookie(...${JSON.stringify(mapped, null, 2)});`;
+}
+
+export function exportGoNetHttpSnippet(cookies: CookieItem[], url: string): string {
+  const lines = [
+    'package main',
+    '',
+    'import (',
+    '\t"fmt"',
+    '\t"net/http"',
+    ')',
+    '',
+    'func main() {',
+    `\treq, _ := http.NewRequest("GET", ${JSON.stringify(url)}, nil)`,
+  ];
+  for (const c of cookies) {
+    lines.push(`\treq.AddCookie(&http.Cookie{Name: ${JSON.stringify(c.name)}, Value: ${JSON.stringify(c.value)}})`);
+  }
+  lines.push('\tresp, err := http.DefaultClient.Do(req)');
+  lines.push('\tif err != nil { panic(err) }');
+  lines.push('\tdefer resp.Body.Close()');
+  lines.push('\tfmt.Println(resp.Status)');
+  lines.push('}');
+  return lines.join('\n');
+}
+
+export function exportPowerShellSnippet(cookies: CookieItem[], url: string): string {
+  const header = exportCookieHeader(cookies).replace(/"/g, '`"');
+  return [
+    '# PowerShell Invoke-WebRequest',
+    `$headers = @{ "Cookie" = "${header}" }`,
+    `$res = Invoke-WebRequest -Uri ${JSON.stringify(url)} -Headers $headers`,
+    '$res.StatusCode',
+  ].join('\n');
+}
+
+export interface ParsedCurlRequest {
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  body: string | null;
+  cookies: CookieMutationInput[];
+}
+
+function tokenizeShellCommand(input: string): string[] {
+  const normalized = input.replace(/\\\r?\n/g, ' ').replace(/\^\r?\n/g, ' ');
+  const tokens: string[] = [];
+  let cur = '';
+  let quote: "'" | '"' | null = null;
+
+  for (let i = 0; i < normalized.length; i++) {
+    const ch = normalized[i];
+    if (quote) {
+      if (quote === "'" && ch === "'" && normalized.slice(i, i + 4) === "'\\''") {
+        cur += "'";
+        i += 3;
+      } else if (ch === quote) {
+        quote = null;
+      } else if (quote === '"' && ch === '\\' && i + 1 < normalized.length) {
+        cur += normalized[++i];
+      } else {
+        cur += ch;
+      }
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === '\\' && i + 1 < normalized.length) {
+      cur += normalized[++i];
+    } else if (/\s/.test(ch)) {
+      if (cur) {
+        tokens.push(cur);
+        cur = '';
+      }
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur) tokens.push(cur);
+  return tokens;
+}
+
+export function parseCurlCommand(raw: string, defaultDomain = ''): ParsedCurlRequest | null {
+  const trimmed = raw.trim();
+  if (!/^curl(\.exe)?\s+/i.test(trimmed)) return null;
+
+  const tokens = tokenizeShellCommand(trimmed);
+  let method = '';
+  let url = '';
+  const headers: Record<string, string> = {};
+  let body: string | null = null;
+  const cookieHeaderParts: string[] = [];
+
+  for (let i = 1; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t === '-X' || t === '--request') {
+      method = (tokens[++i] ?? '').toUpperCase();
+    } else if (t === '-H' || t === '--header') {
+      const h = tokens[++i] ?? '';
+      const sep = h.indexOf(':');
+      if (sep > 0) {
+        const key = h.slice(0, sep).trim();
+        const val = h.slice(sep + 1).trim();
+        if (key.toLowerCase() === 'cookie') {
+          cookieHeaderParts.push(val);
+        } else {
+          headers[key] = val;
+        }
+      }
+    } else if (t === '-b' || t === '--cookie') {
+      cookieHeaderParts.push(tokens[++i] ?? '');
+    } else if (t === '-d' || t === '--data' || t === '--data-raw' || t === '--data-binary' || t === '--data-urlencode') {
+      body = tokens[++i] ?? '';
+      if (!method) method = 'POST';
+    } else if (t === '--url') {
+      url = tokens[++i] ?? '';
+    } else if (!t.startsWith('-') && !url && /^https?:\/\//i.test(t)) {
+      url = t;
+    }
+  }
+
+  let domain = defaultDomain;
+  if (url) {
+    try {
+      domain = new URL(url).hostname;
+    } catch {
+      // Keep defaultDomain
+    }
+  }
+
+  const cookies: CookieMutationInput[] = [];
+  for (const part of cookieHeaderParts) {
+    for (const pair of part.split(';')) {
+      const clean = pair.trim();
+      const eq = clean.indexOf('=');
+      if (eq <= 0) continue;
+      const name = clean.slice(0, eq).trim();
+      const value = clean.slice(eq + 1).trim();
+      if (name) {
+        cookies.push({ name, value, domain: domain || undefined, path: '/' });
+      }
+    }
+  }
+
+  return {
+    method: method || 'GET',
+    url,
+    headers,
+    body,
+    cookies,
+  };
+}
+
 export interface ParsedImportData {
-  kind: 'copi-bundle' | 'json-cookies' | 'netscape' | 'cookie-header';
+  kind: 'copi-bundle' | 'json-cookies' | 'netscape' | 'cookie-header' | 'curl';
   cookies: CookieMutationInput[];
   localStorage?: Record<string, string>;
   sessionStorage?: Record<string, string>;
+  curlMeta?: ParsedCurlRequest;
 }
 
 export function parseImportText(rawText: string, defaultDomain = ''): ParsedImportData {
   const trimmed = rawText.trim();
   if (!trimmed) {
-    throw new Error('Teks impor kosong.');
+    throw new Error('Import text is empty.');
+  }
+
+  // 0. Try full cURL command
+  const curl = parseCurlCommand(trimmed, defaultDomain);
+  if (curl) {
+    return {
+      kind: 'curl',
+      cookies: curl.cookies,
+      curlMeta: curl,
+    };
   }
 
   // 1. Try JSON (Copi Session Bundle OR EditThisCookie / Cookie-Editor array)

@@ -2,21 +2,28 @@ import type { JSX } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import type { CopiAdapter } from '../../adapters/types';
 import { decryptBundlePayload, encryptBundleText, isEncryptedPayload } from '../../core/crypto';
+import { diffSessions } from '../../core/diff';
 import {
   exportCookieHeader,
   exportCurlSnippet,
   exportEditThisCookieJson,
+  exportGoNetHttpSnippet,
   exportNetscapeCookiesTxt,
+  exportPlaywrightSnippet,
+  exportPowerShellSnippet,
+  exportPuppeteerSnippet,
   exportPythonRequestsSnippet,
   exportSessionBundle,
   type ExportFormat,
   parseImportText,
 } from '../../core/formats';
+import type { I18nDict } from '../../core/i18n';
 import type { CookieItem, SessionProfile, StorageEntry } from '../../types';
 import { CopyIcon, PlusIcon, TrashIcon } from '../icons';
 
 interface VaultTabProps {
   adapter: CopiAdapter;
+  dict: I18nDict;
   profiles: SessionProfile[];
   cookies: CookieItem[];
   localEntries: StorageEntry[];
@@ -30,10 +37,11 @@ interface VaultTabProps {
   onCopy: (text: string, label?: string) => void;
 }
 
-type VaultSubTab = 'profiles' | 'export' | 'import';
+type VaultSubTab = 'profiles' | 'diff' | 'export' | 'import';
 
 export function VaultTab({
   adapter,
+  dict,
   profiles,
   cookies,
   localEntries,
@@ -57,6 +65,9 @@ export function VaultTab({
   const [replaceExisting, setReplaceExisting] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const [diffBaseId, setDiffBaseId] = useState<string>('live');
+  const [diffTargetId, setDiffTargetId] = useState<string>('');
+
   const localMap = useMemo(() => {
     const m: Record<string, string> = {};
     for (const e of localEntries) m[e.key] = e.value;
@@ -68,6 +79,24 @@ export function VaultTab({
     for (const e of sessionEntries) m[e.key] = e.value;
     return m;
   }, [sessionEntries]);
+
+  const liveSnapshot = useMemo(
+    () => ({ cookies, localStorage: localMap, sessionStorage: sessionMap }),
+    [cookies, localMap, sessionMap],
+  );
+
+  const diffReport = useMemo(() => {
+    const base =
+      diffBaseId === 'live'
+        ? liveSnapshot
+        : profiles.find((p) => p.id === diffBaseId) ?? liveSnapshot;
+    const targetId = diffTargetId || profiles[0]?.id || 'live';
+    const target =
+      targetId === 'live'
+        ? liveSnapshot
+        : profiles.find((p) => p.id === targetId) ?? liveSnapshot;
+    return diffSessions(base, target);
+  }, [diffBaseId, diffTargetId, profiles, liveSnapshot]);
 
   const exportedRaw = useMemo(() => {
     switch (exportFmt) {
@@ -81,6 +110,14 @@ export function VaultTab({
         return exportCurlSnippet(cookies, currentUrl);
       case 'python':
         return exportPythonRequestsSnippet(cookies, currentUrl);
+      case 'playwright':
+        return exportPlaywrightSnippet(cookies);
+      case 'puppeteer':
+        return exportPuppeteerSnippet(cookies, currentUrl);
+      case 'go':
+        return exportGoNetHttpSnippet(cookies, currentUrl);
+      case 'powershell':
+        return exportPowerShellSnippet(cookies, currentUrl);
       case 'copi-bundle':
       default:
         return exportSessionBundle({
@@ -111,16 +148,16 @@ export function VaultTab({
       await adapter.saveProfile(profile);
       setProfileName('');
       await onRefresh();
-      onNotify(`Profil "${name}" disimpan (${cookies.length} cookie).`);
+      onNotify(`Saved profile "${name}" (${cookies.length} cookies).`);
     } catch (err) {
-      onNotify(`Gagal simpan profil: ${err instanceof Error ? err.message : String(err)}`);
+      onNotify(`Save failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
   };
 
   const handleApplyProfile = async (profile: SessionProfile) => {
-    if (!confirm(`Terapkan profil "${profile.name}"? Cookie & storage saat ini akan ditimpa.`)) return;
+    if (!confirm(`Apply profile "${profile.name}"? Current cookies & storage will be replaced.`)) return;
     setBusy(true);
     try {
       await adapter.clearCookies(profile.domain);
@@ -145,9 +182,9 @@ export function VaultTab({
         await adapter.setStorageItem('sessionStorage', k, v, selectedTabId);
       }
       await onRefresh();
-      onNotify(`Profil "${profile.name}" diterapkan. Reload halaman bila perlu.`);
+      onNotify(`Applied "${profile.name}". Reload the page if needed.`);
     } catch (err) {
-      onNotify(`Gagal switch profil: ${err instanceof Error ? err.message : String(err)}`);
+      onNotify(`Switch failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -158,7 +195,7 @@ export function VaultTab({
       const payload = await encryptBundleText(exportedRaw, exportPassphrase);
       const serialized = JSON.stringify(payload, null, 2);
       setEncryptedPreview(serialized);
-      onCopy(serialized, 'Encrypted AES-GCM bundle copied!');
+      onCopy(serialized, 'Encrypted AES-GCM bundle copied');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : String(err));
     }
@@ -166,18 +203,23 @@ export function VaultTab({
 
   const handleDownloadExport = () => {
     const content = encryptedPreview ?? exportedRaw;
-    const ext =
-      encryptedPreview
-        ? 'copi.enc.json'
-        : exportFmt === 'netscape'
-          ? 'cookies.txt'
-          : exportFmt === 'python'
-            ? 'py'
-            : exportFmt === 'curl'
-              ? 'sh'
-              : exportFmt === 'header'
-                ? 'txt'
-                : 'json';
+    const ext = encryptedPreview
+      ? 'copi.enc.json'
+      : exportFmt === 'netscape'
+        ? 'cookies.txt'
+        : exportFmt === 'python'
+          ? 'py'
+          : exportFmt === 'go'
+            ? 'go'
+            : exportFmt === 'powershell'
+              ? 'ps1'
+              : exportFmt === 'playwright' || exportFmt === 'puppeteer'
+                ? 'js'
+                : exportFmt === 'curl'
+                  ? 'sh'
+                  : exportFmt === 'header'
+                    ? 'txt'
+                    : 'json';
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -185,26 +227,27 @@ export function VaultTab({
     a.download = `copi-${currentDomain || 'session'}.${ext}`;
     a.click();
     URL.revokeObjectURL(url);
-    onNotify('File ekspor diunduh.');
+    onNotify('Export downloaded.');
   };
 
   const handleImport = async () => {
     if (!importText.trim()) {
-      onNotify('Tempel data impor terlebih dahulu.');
+      onNotify('Paste data to import first.');
       return;
     }
     setBusy(true);
     try {
       let textToParse = importText.trim();
       if (textToParse.startsWith('{')) {
+        let maybeObj: unknown = null;
         try {
-          const maybeObj = JSON.parse(textToParse);
-          if (isEncryptedPayload(maybeObj)) {
-            textToParse = await decryptBundlePayload(maybeObj, importPassphrase);
-          }
-        } catch (err) {
-          if (err instanceof Error && err.message.includes('passphrase')) throw err;
-          // Let parseImportText handle plain parse errors
+          maybeObj = JSON.parse(textToParse);
+        } catch {
+          maybeObj = null;
+        }
+        if (isEncryptedPayload(maybeObj)) {
+          // Surface WebCrypto, base64, or passphrase errors directly
+          textToParse = await decryptBundlePayload(maybeObj, importPassphrase);
         }
       }
 
@@ -214,12 +257,13 @@ export function VaultTab({
       }
 
       let okCount = 0;
+      let failedCount = 0;
       for (const c of parsed.cookies) {
         try {
           await adapter.setCookie(c);
           okCount++;
         } catch {
-          // Continue applying remaining cookies
+          failedCount++;
         }
       }
 
@@ -238,9 +282,16 @@ export function VaultTab({
       }
 
       await onRefresh();
-      onNotify(`Impor sukses (${parsed.kind}): ${okCount} cookie${storageCount > 0 ? `, ${storageCount} storage key` : ''}.`);
+      const extra =
+        parsed.kind === 'curl' && parsed.curlMeta
+          ? ` (${parsed.curlMeta.method} ${parsed.curlMeta.url || currentDomain})`
+          : storageCount > 0
+            ? `, ${storageCount} storage keys`
+            : '';
+      const failNote = failedCount > 0 ? `, ${failedCount} failed` : '';
+      onNotify(`Imported (${parsed.kind}): ${okCount} cookies${failNote}${extra}.`);
     } catch (err) {
-      onNotify(`Impor gagal: ${err instanceof Error ? err.message : String(err)}`);
+      onNotify(`Import failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
@@ -255,7 +306,14 @@ export function VaultTab({
             class={`copi-subtab ${subTab === 'profiles' ? 'active' : ''}`}
             onClick={() => setSubTab('profiles')}
           >
-            Session Profiles ({profiles.length})
+            Profiles ({profiles.length})
+          </button>
+          <button
+            type="button"
+            class={`copi-subtab ${subTab === 'diff' ? 'active' : ''}`}
+            onClick={() => setSubTab('diff')}
+          >
+            Session Diff
           </button>
           <button
             type="button"
@@ -269,23 +327,23 @@ export function VaultTab({
             class={`copi-subtab ${subTab === 'import' ? 'active' : ''}`}
             onClick={() => setSubTab('import')}
           >
-            Universal Import
+            Import / cURL
           </button>
         </div>
       </div>
 
-      <div style={{ flex: 1, overflowY: 'auto', padding: '10px 12px' }}>
+      <div style={{ flex: 1, overflowY: 'auto', padding: '12px 14px', overscrollBehavior: 'contain' }}>
         {subTab === 'profiles' && (
           <div>
             <div class="copi-card">
               <div class="copi-card-title">
-                <span>Simpan Snapshot Sesi Saat Ini ({currentDomain})</span>
+                <span>Save Session Snapshot ({currentDomain})</span>
               </div>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                 <input
                   class="copi-input"
                   style={{ flex: 1, minWidth: '180px' }}
-                  placeholder="Nama profil (mis. Akun Utama, Admin, Testing)…"
+                  placeholder="Profile name (e.g. Main, Admin, Alt Account)…"
                   value={profileName}
                   onInput={(e) => setProfileName((e.target as HTMLInputElement).value)}
                 />
@@ -297,30 +355,37 @@ export function VaultTab({
 
             {profiles.length === 0 ? (
               <div class="copi-empty">
-                Belum ada profil tersimpan. Simpan snapshot akun di atas untuk 1-klik pindah akun kapan saja.
+                {dict.profilesEmpty}
               </div>
             ) : (
               profiles.map((p) => (
                 <div key={p.id} class="copi-card">
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                     <div>
-                      <div style={{ fontWeight: 700, fontSize: '13px' }}>{p.name}</div>
-                      <div style={{ fontSize: '11px', color: 'var(--text-2)', fontFamily: 'var(--mono)' }}>
+                      <div style={{ fontWeight: 600, fontSize: '13.5px' }}>{p.name}</div>
+                      <div style={{ fontSize: '11.5px', color: 'var(--md-on-surface-muted)', fontFamily: 'var(--md-mono)' }}>
                         {p.domain} · {p.cookies.length} cookies · {Object.keys(p.localStorage).length} local · {Object.keys(p.sessionStorage).length} session
                       </div>
                     </div>
                     <div style={{ marginLeft: 'auto', display: 'flex', gap: '5px' }}>
-                      <button
-                        type="button"
-                        class="copi-btn primary sm"
-                        disabled={busy}
-                        onClick={() => handleApplyProfile(p)}
-                      >
-                        Switch / Apply
+                      <button type="button" class="copi-btn primary sm" disabled={busy} onClick={() => handleApplyProfile(p)}>
+                        Apply
                       </button>
                       <button
                         type="button"
                         class="copi-btn sm"
+                        onClick={() => {
+                          setDiffBaseId('live');
+                          setDiffTargetId(p.id);
+                          setSubTab('diff');
+                        }}
+                      >
+                        Diff
+                      </button>
+                      <button
+                        type="button"
+                        class="copi-btn sm"
+                        aria-label="Copy profile JSON"
                         onClick={() =>
                           onCopy(
                             exportSessionBundle({
@@ -330,7 +395,7 @@ export function VaultTab({
                               localStorage: p.localStorage,
                               sessionStorage: p.sessionStorage,
                             }),
-                            'Profil JSON disalin',
+                            'Profile JSON copied',
                           )
                         }
                       >
@@ -339,10 +404,11 @@ export function VaultTab({
                       <button
                         type="button"
                         class="copi-btn danger sm"
+                        aria-label="Delete profile"
                         onClick={async () => {
                           await adapter.deleteProfile(p.id);
                           await onRefresh();
-                          onNotify(`Profil "${p.name}" dihapus.`);
+                          onNotify(`Deleted profile "${p.name}".`);
                         }}
                       >
                         <TrashIcon />
@@ -355,96 +421,159 @@ export function VaultTab({
           </div>
         )}
 
-        {subTab === 'export' && (
+        {subTab === 'diff' && (
           <div>
             <div class="copi-card">
               <div class="copi-card-title">
-                <span>Format Ekspor ({cookies.length} cookies)</span>
-                <div style={{ display: 'flex', gap: '5px' }}>
-                  <button
-                    type="button"
-                    class="copi-btn primary sm"
-                    onClick={() => onCopy(encryptedPreview ?? exportedRaw, 'Ekspor disalin ke clipboard')}
-                  >
-                    <CopyIcon /> Copy
-                  </button>
-                  <button type="button" class="copi-btn sm" onClick={handleDownloadExport}>
-                    Download
-                  </button>
-                </div>
+                <span>Compare Sessions (Base → Target)</span>
+                <span class="copi-badge amber">{diffReport.totalChanges} changes</span>
               </div>
-
-              <div class="copi-subtabs" style={{ marginBottom: '10px', flexWrap: 'wrap' }}>
-                {(
-                  [
-                    ['copi-bundle', 'Copi Bundle (.json)'],
-                    ['json', 'EditThisCookie JSON'],
-                    ['netscape', 'cookies.txt'],
-                    ['header', 'Cookie: Header'],
-                    ['curl', 'cURL'],
-                    ['python', 'Python requests'],
-                  ] as Array<[ExportFormat, string]>
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    class={`copi-subtab ${exportFmt === id ? 'active' : ''}`}
-                    onClick={() => { setExportFmt(id); setEncryptedPreview(null); }}
-                  >
-                    {label}
-                  </button>
-                ))}
+              <div class="copi-form-grid">
+                <label class="copi-field">
+                  <span class="copi-label">Base Snapshot</span>
+                  <select class="copi-select" value={diffBaseId} onChange={(e) => setDiffBaseId((e.target as HTMLSelectElement).value)}>
+                    <option value="live">Current Live Session</option>
+                    {profiles.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name} ({p.domain})</option>
+                    ))}
+                  </select>
+                </label>
+                <label class="copi-field">
+                  <span class="copi-label">Target Snapshot</span>
+                  <select class="copi-select" value={diffTargetId || profiles[0]?.id || 'live'} onChange={(e) => setDiffTargetId((e.target as HTMLSelectElement).value)}>
+                    <option value="live">Current Live Session</option>
+                    {profiles.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name} ({p.domain})</option>
+                    ))}
+                  </select>
+                </label>
               </div>
+            </div>
 
-              <div style={{ display: 'flex', gap: '6px', marginBottom: '10px', flexWrap: 'wrap' }}>
-                <input
-                  class="copi-input"
-                  type="password"
-                  style={{ flex: 1, minWidth: '180px' }}
-                  placeholder="Opsional: Passphrase AES-256-GCM untuk transfer aman HP ↔ PC…"
-                  value={exportPassphrase}
-                  onInput={(e) => setExportPassphrase((e.target as HTMLInputElement).value)}
-                />
+            {diffReport.totalChanges === 0 ? (
+              <div class="copi-empty">Both snapshots are identical.</div>
+            ) : (
+              (
+                [
+                  ['Cookies', diffReport.cookies],
+                  ['localStorage', diffReport.localStorage],
+                  ['sessionStorage', diffReport.sessionStorage],
+                ] as const
+              )
+                .filter(([, list]) => list.length > 0)
+                .map(([label, list]) => (
+                  <div key={label} class="copi-card">
+                    <div class="copi-card-title"><span>{label} ({list.length})</span></div>
+                    {list.map((d) => (
+                      <div key={d.key} style={{ marginBottom: '8px', paddingBottom: '8px', borderBottom: '1px solid var(--md-outline-variant)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+                          <span class={`copi-badge ${d.status === 'added' ? 'green' : d.status === 'removed' ? 'red' : 'amber'}`}>
+                            {d.status.toUpperCase()}
+                          </span>
+                          <span style={{ fontFamily: 'var(--md-mono)', fontSize: '12px', fontWeight: 600 }}>{d.key}</span>
+                        </div>
+                        {d.before !== null && <div class="copi-diff-del" style={{ marginBottom: '4px' }}>- {d.before}</div>}
+                        {d.after !== null && <div class="copi-diff-add">+ {d.after}</div>}
+                      </div>
+                    ))}
+                  </div>
+                ))
+            )}
+          </div>
+        )}
+
+        {subTab === 'export' && (
+          <div class="copi-card">
+            <div class="copi-card-title">
+              <span>Export Format ({cookies.length} cookies)</span>
+              <div style={{ display: 'flex', gap: '6px' }}>
                 <button
                   type="button"
-                  class="copi-btn sm"
-                  disabled={exportPassphrase.length < 4}
-                  onClick={handleEncryptExport}
+                  class="copi-btn primary sm"
+                  onClick={() => onCopy(encryptedPreview ?? exportedRaw, 'Export copied')}
                 >
-                  Encrypt &amp; Copy (AES-GCM)
+                  <CopyIcon /> {dict.copy}
                 </button>
-                {encryptedPreview && (
-                  <button type="button" class="copi-btn sm" onClick={() => setEncryptedPreview(null)}>
-                    Lihat Plain
-                  </button>
-                )}
+                <button type="button" class="copi-btn sm" onClick={handleDownloadExport}>
+                  Download
+                </button>
               </div>
-
-              <pre class="copi-pre" style={{ maxHeight: '300px' }}>
-                {encryptedPreview ?? exportedRaw}
-              </pre>
             </div>
+
+            <div class="copi-subtabs" style={{ marginBottom: '10px' }}>
+              {(
+                [
+                  ['copi-bundle', 'Bundle'],
+                  ['json', 'JSON'],
+                  ['netscape', 'cookies.txt'],
+                  ['header', 'Header'],
+                  ['curl', 'cURL'],
+                  ['python', 'Python'],
+                  ['playwright', 'Playwright'],
+                  ['puppeteer', 'Puppeteer'],
+                  ['go', 'Go'],
+                  ['powershell', 'PowerShell'],
+                ] as Array<[ExportFormat, string]>
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  class={`copi-subtab ${exportFmt === id ? 'active' : ''}`}
+                  onClick={() => { setExportFmt(id); setEncryptedPreview(null); }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
+              <input
+                class="copi-input"
+                type="password"
+                style={{ flex: 1, minWidth: '180px' }}
+                placeholder="Optional AES-256-GCM passphrase for mobile ↔ desktop transfer…"
+                value={exportPassphrase}
+                onInput={(e) => setExportPassphrase((e.target as HTMLInputElement).value)}
+              />
+              <button
+                type="button"
+                class="copi-btn sm"
+                disabled={exportPassphrase.length < 4}
+                onClick={handleEncryptExport}
+              >
+                Encrypt &amp; Copy
+              </button>
+              {encryptedPreview && (
+                <button type="button" class="copi-btn sm" onClick={() => setEncryptedPreview(null)}>
+                  Show Plain
+                </button>
+              )}
+            </div>
+
+            <pre class="copi-pre" style={{ maxHeight: '320px' }}>
+              {encryptedPreview ?? exportedRaw}
+            </pre>
           </div>
         )}
 
         {subTab === 'import' && (
           <div class="copi-card">
             <div class="copi-card-title">
-              <span>Universal Import (Auto-detect JSON / cookies.txt / Cookie Header / Copi Encrypted Bundle)</span>
+              <span>Universal Import (JSON / cookies.txt / Cookie Header / Full cURL / Encrypted Bundle)</span>
             </div>
             <textarea
               class="copi-textarea"
-              style={{ minHeight: '160px', marginBottom: '8px' }}
-              placeholder="Tempel EditThisCookie JSON, Netscape cookies.txt, Cookie: a=1; b=2, atau Copi Session Bundle (plain / terenkripsi)…"
+              style={{ minHeight: '160px', marginBottom: '10px' }}
+              placeholder="Paste EditThisCookie JSON, Netscape cookies.txt, Cookie: a=1; b=2, a full curl '...' command, or Copi Session Bundle…"
               value={importText}
               onInput={(e) => setImportText((e.target as HTMLTextAreaElement).value)}
             />
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
               <input
                 class="copi-input"
                 type="password"
                 style={{ flex: 1, minWidth: '180px' }}
-                placeholder="Passphrase (hanya jika bundle terenkripsi AES-GCM)"
+                placeholder="Passphrase (only for AES-GCM encrypted bundles)"
                 value={importPassphrase}
                 onInput={(e) => setImportPassphrase((e.target as HTMLInputElement).value)}
               />
@@ -454,10 +583,10 @@ export function VaultTab({
                   checked={replaceExisting}
                   onChange={(e) => setReplaceExisting((e.target as HTMLInputElement).checked)}
                 />
-                Hapus cookie lama dulu
+                {dict.replaceExisting}
               </label>
               <button type="button" class="copi-btn primary" disabled={busy} onClick={handleImport}>
-                Import Sekarang
+                {dict.importNow}
               </button>
             </div>
           </div>

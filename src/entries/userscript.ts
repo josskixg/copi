@@ -30,9 +30,9 @@ declare const GM_registerMenuCommand: ((caption: string, onClick: () => void) =>
     });
   }
 
-  // Hotkey Alt+Shift+C on desktop
+  // Hotkey Alt+Shift+C mounts overlay once; App.tsx handles subsequent toggles
   window.addEventListener('keydown', (e) => {
-    if (e.altKey && e.shiftKey && e.code === 'KeyC') {
+    if (!controller && e.altKey && e.shiftKey && e.code === 'KeyC') {
       e.preventDefault();
       ensureMounted(true, true);
     }

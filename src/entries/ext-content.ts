@@ -1,5 +1,7 @@
 import { ExtensionBridgeAdapter } from '../adapters/extension-bridge';
 import { WebAdapter } from '../adapters/web-adapter';
+import { sharedWatcher } from '../core/watcher';
+import type { WatcherEvent } from '../types';
 import { type CopiController, mountCopi } from '../ui/mount';
 
 const FLAG = '__COPI_CONTENT_INITIALIZED__';
@@ -24,16 +26,30 @@ if (!(window as unknown as Record<string, unknown>)[FLAG]) {
     }
   };
 
-  // Hotkey Alt+Shift+C toggles in-page overlay passively
+  // Hotkey Alt+Shift+C mounts overlay once; App.tsx handles subsequent toggles
   window.addEventListener('keydown', (e) => {
-    if (e.altKey && e.shiftKey && e.code === 'KeyC') {
+    if (!controller && e.altKey && e.shiftKey && e.code === 'KeyC') {
       e.preventDefault();
+      toggleOverlay();
+    }
+  });
+
+  // Auto-attach overlay if current hostname is in autoAttachDomains
+  chrome.runtime.sendMessage({ type: 'COPI_GET_SETTINGS' }, (res) => {
+    const domains: string[] = res?.data?.autoAttachDomains ?? [];
+    const host = location.hostname.toLowerCase();
+    if (domains.some((d) => host === d.toLowerCase() || host.endsWith(`.${d.toLowerCase()}`))) {
       toggleOverlay();
     }
   });
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || typeof message.type !== 'string') return false;
+
+    if (message.type === 'COPI_COOKIE_CHANGED' && message.event) {
+      sharedWatcher.pushExternalEvent(message.event as Omit<WatcherEvent, 'id'>);
+      return false;
+    }
 
     if (message.type === 'COPI_CONTENT_TOGGLE_OVERLAY') {
       toggleOverlay();

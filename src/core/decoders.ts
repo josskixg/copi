@@ -22,16 +22,19 @@ export function decodeBase64Url(input: string): string | null {
     for (let i = 0; i < binary.length; i++) {
       bytes[i] = binary.charCodeAt(i);
     }
-    const decoded = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-    // Reject mostly non-printable binary gibberish
+    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    if (!decoded || decoded.includes('\uFFFD')) return null;
+    // Reject non-printable control characters & binary gibberish
     let printable = 0;
     for (let i = 0; i < decoded.length; i++) {
       const code = decoded.charCodeAt(i);
-      if (code === 9 || code === 10 || code === 13 || (code >= 32 && code <= 126) || code >= 160) {
+      if (code === 9 || code === 10 || code === 13 || (code >= 32 && code <= 126) || (code >= 160 && code <= 0x2fff)) {
         printable++;
+      } else {
+        return null;
       }
     }
-    if (decoded.length > 0 && printable / decoded.length < 0.85) return null;
+    if (printable / decoded.length < 0.95) return null;
     return decoded;
   } catch {
     return null;
@@ -144,7 +147,7 @@ export function inspectValue(raw: string): DecodedValueSummary {
   const jwt = decodeJwt(raw);
   const json = tryParseJson(raw);
   const urlDecoded = tryUrlDecode(raw);
-  const urlDecodedJson = urlDecoded ? (tryParseJson(urlDecoded).ok ? (tryParseJson(urlDecoded) as { ok: true; formatted: string }).formatted : null) : null;
+  const urlJsonRes = urlDecoded ? tryParseJson(urlDecoded) : { ok: false as const };
   const base64Decoded = !jwt && !json.ok ? decodeBase64Url(raw) : null;
   const base64JsonRes = base64Decoded ? tryParseJson(base64Decoded) : { ok: false as const };
 
@@ -152,7 +155,7 @@ export function inspectValue(raw: string): DecodedValueSummary {
     jwt,
     jsonFormatted: json.ok ? json.formatted : null,
     urlDecoded,
-    urlDecodedJson,
+    urlDecodedJson: urlJsonRes.ok ? urlJsonRes.formatted : null,
     base64Decoded,
     base64DecodedJson: base64JsonRes.ok ? base64JsonRes.formatted : null,
   };

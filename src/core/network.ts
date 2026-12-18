@@ -1,12 +1,14 @@
-import type { NetworkEntry } from '../types';
+import type { MockRule, NetworkEntry, WebSocketFrame } from '../types';
 
-const MAX_NETWORK_ENTRIES = 150;
+const MAX_NETWORK_ENTRIES = 200;
+const MAX_WS_FRAMES = 200;
 const MAX_BODY_CHARS = 32_768;
+const MOCK_RULES_KEY = '__copi_mock_rules_v1__';
 
 type Listener = () => void;
 
-function makeId(): string {
-  return `net-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+function makeId(prefix = 'net'): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
 function truncateBody(text: string | null): string | null {
@@ -96,16 +98,33 @@ export function buildFetchFromNetwork(entry: NetworkEntry): string {
   return `fetch(${JSON.stringify(entry.url)}, ${JSON.stringify(opts, null, 2)}).then(r => r.text()).then(console.log);`;
 }
 
+export function matchMockRule(rules: MockRule[], method: string, url: string): MockRule | null {
+  const upper = method.toUpperCase();
+  for (const r of rules) {
+    if (!r.enabled || !r.urlPattern.trim()) continue;
+    if (r.method && r.method !== 'ALL' && r.method.toUpperCase() !== upper) continue;
+    if (url.includes(r.urlPattern.trim())) return r;
+  }
+  return null;
+}
+
 export class CopiNetworkHook {
   private installed = false;
   private paused = false;
   private entries: NetworkEntry[] = [];
+  private wsFrames: WebSocketFrame[] = [];
+  private mockRules: MockRule[] = [];
   private listeners = new Set<Listener>();
 
   private origFetch: typeof window.fetch | null = null;
   private origXhrOpen: typeof XMLHttpRequest.prototype.open | null = null;
   private origXhrSetHeader: typeof XMLHttpRequest.prototype.setRequestHeader | null = null;
   private origXhrSend: typeof XMLHttpRequest.prototype.send | null = null;
+  private origWebSocket: typeof window.WebSocket | null = null;
+
+  constructor() {
+    this.loadPersistedMocks();
+  }
 
   subscribe(fn: Listener): () => void {
     this.listeners.add(fn);
@@ -126,9 +145,71 @@ export class CopiNetworkHook {
     return this.entries;
   }
 
+  getWsFrames(): WebSocketFrame[] {
+    return this.wsFrames;
+  }
+
   clear(): void {
     this.entries = [];
     this.emit();
+  }
+
+  clearWs(): void {
+    this.wsFrames = [];
+    this.emit();
+  }
+
+  getMockRules(): MockRule[] {
+    return this.mockRules;
+  }
+
+  setMockRules(rules: MockRule[]): void {
+    this.mockRules = rules;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(MOCK_RULES_KEY, JSON.stringify(rules));
+      }
+    } catch {
+      // ignore
+    }
+    this.emit();
+  }
+
+  addMockRule(rule: MockRule): void {
+    this.setMockRules([rule, ...this.mockRules]);
+  }
+
+  removeMockRule(id: string): void {
+    this.setMockRules(this.mockRules.filter((r) => r.id !== id));
+  }
+
+  toggleMockRule(id: string): void {
+    this.setMockRules(this.mockRules.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r)));
+  }
+
+  private loadPersistedMocks(): void {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      const raw = localStorage.getItem(MOCK_RULES_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) this.mockRules = parsed;
+    } catch {
+      // ignore
+    }
+  }
+
+  exportJson(): string {
+    return JSON.stringify(
+      {
+        format: 'copi-network-log',
+        exportedAt: new Date().toISOString(),
+        requests: this.entries,
+        websocketFrames: this.wsFrames,
+      },
+      null,
+      2,
+    );
   }
 
   isInstalled(): boolean {
@@ -145,20 +226,32 @@ export class CopiNetworkHook {
   }
 
   private record(entry: NetworkEntry): void {
-    if (this.paused) return;
+    if (this.paused && !entry.mocked) return;
     this.entries = [entry, ...this.entries].slice(0, MAX_NETWORK_ENTRIES);
     this.emit();
   }
 
-  async replay(entry: NetworkEntry): Promise<NetworkEntry> {
+  private recordWs(frame: WebSocketFrame): void {
+    if (this.paused) return;
+    this.wsFrames = [frame, ...this.wsFrames].slice(0, MAX_WS_FRAMES);
+    this.emit();
+  }
+
+  async replay(entry: {
+    method: string;
+    url: string;
+    requestHeaders: Record<string, string>;
+    requestBody: string | null;
+  }): Promise<NetworkEntry> {
     const fetchFn = this.origFetch ? this.origFetch.bind(window) : window.fetch.bind(window);
     const start = performance.now();
+    const method = entry.method.toUpperCase();
     const init: RequestInit = {
-      method: entry.method,
+      method,
       headers: entry.requestHeaders,
       credentials: 'include',
     };
-    if (entry.requestBody && entry.method !== 'GET' && entry.method !== 'HEAD') {
+    if (entry.requestBody && method !== 'GET' && method !== 'HEAD') {
       init.body = entry.requestBody;
     }
 
@@ -166,10 +259,10 @@ export class CopiNetworkHook {
       const res = await fetchFn(entry.url, init);
       const text = await res.clone().text().catch(() => null);
       const replayed: NetworkEntry = {
-        id: makeId(),
+        id: makeId('net'),
         timestamp: Date.now(),
         kind: 'fetch',
-        method: entry.method,
+        method,
         url: entry.url,
         status: res.status,
         statusText: res.statusText,
@@ -183,10 +276,10 @@ export class CopiNetworkHook {
       return replayed;
     } catch (err) {
       const failed: NetworkEntry = {
-        id: makeId(),
+        id: makeId('net'),
         timestamp: Date.now(),
         kind: 'fetch',
-        method: entry.method,
+        method,
         url: entry.url,
         status: 0,
         statusText: 'Network Error',
@@ -206,7 +299,7 @@ export class CopiNetworkHook {
     if (this.installed || typeof window === 'undefined') return;
     const self = this;
 
-    // 1. Hook window.fetch
+    // 1. Hook window.fetch (with Block & Mock JSON interception)
     if (typeof window.fetch === 'function') {
       const origFetch = window.fetch.bind(window);
       this.origFetch = window.fetch;
@@ -224,7 +317,59 @@ export class CopiNetworkHook {
           ...(input instanceof Request ? normalizeHeaders(input.headers) : {}),
           ...normalizeHeaders(init?.headers),
         };
-        const reqBody = stringifyBody(init?.body ?? null);
+        const reqBody =
+          init?.body !== undefined
+            ? stringifyBody(init.body)
+            : input instanceof Request && method !== 'GET' && method !== 'HEAD'
+              ? await input.clone().text().then(truncateBody).catch(() => null)
+              : null;
+
+        const mock = matchMockRule(self.mockRules, method, url);
+        if (mock) {
+          if (mock.action === 'block') {
+            self.record({
+              id: makeId('net'),
+              timestamp: Date.now(),
+              kind: 'fetch',
+              method,
+              url,
+              status: 0,
+              statusText: 'Blocked by Copi Rule',
+              durationMs: 0,
+              requestHeaders: reqHeaders,
+              requestBody: reqBody,
+              responseHeaders: {},
+              responseBody: null,
+              error: `Blocked by rule matching "${mock.urlPattern}"`,
+              mocked: true,
+            });
+            throw new TypeError(`Failed to fetch (Blocked by Copi rule: ${mock.urlPattern})`);
+          }
+          const mockHeaders = {
+            'Content-Type': mock.contentType || 'application/json',
+            'X-Copi-Mocked': '1',
+          };
+          self.record({
+            id: makeId('net'),
+            timestamp: Date.now(),
+            kind: 'fetch',
+            method,
+            url,
+            status: mock.status || 200,
+            statusText: 'Mocked (Copi)',
+            durationMs: 0,
+            requestHeaders: reqHeaders,
+            requestBody: reqBody,
+            responseHeaders: mockHeaders,
+            responseBody: truncateBody(mock.responseBody),
+            mocked: true,
+          });
+          return new Response(mock.responseBody, {
+            status: mock.status || 200,
+            statusText: 'OK (Mocked)',
+            headers: mockHeaders,
+          });
+        }
 
         try {
           const res = await origFetch(input, init);
@@ -236,7 +381,7 @@ export class CopiNetworkHook {
             .text()
             .then((text) => {
               self.record({
-                id: makeId(),
+                id: makeId('net'),
                 timestamp: Date.now(),
                 kind: 'fetch',
                 method,
@@ -252,7 +397,7 @@ export class CopiNetworkHook {
             })
             .catch(() => {
               self.record({
-                id: makeId(),
+                id: makeId('net'),
                 timestamp: Date.now(),
                 kind: 'fetch',
                 method,
@@ -270,7 +415,7 @@ export class CopiNetworkHook {
           return res;
         } catch (err) {
           self.record({
-            id: makeId(),
+            id: makeId('net'),
             timestamp: Date.now(),
             kind: 'fetch',
             method,
@@ -330,6 +475,67 @@ export class CopiNetworkHook {
       XMLHttpRequest.prototype.send = function (body?: Document | XMLHttpRequestBodyInit | null) {
         const meta = metaMap.get(this);
         if (meta) {
+          const mock = matchMockRule(self.mockRules, meta.method, meta.url);
+          if (mock) {
+            const reqBody = stringifyBody(body);
+            if (mock.action === 'block') {
+              self.record({
+                id: makeId('net'),
+                timestamp: Date.now(),
+                kind: 'xhr',
+                method: meta.method,
+                url: meta.url,
+                status: 0,
+                statusText: 'Blocked by Copi Rule',
+                durationMs: 0,
+                requestHeaders: { ...meta.headers },
+                requestBody: reqBody,
+                responseHeaders: {},
+                responseBody: null,
+                error: `Blocked by rule matching "${mock.urlPattern}"`,
+                mocked: true,
+              });
+              setTimeout(() => {
+                this.dispatchEvent(new Event('error'));
+                this.dispatchEvent(new Event('loadend'));
+              }, 0);
+              return;
+            }
+            const mockStatus = mock.status || 200;
+            const mockType = mock.contentType || 'application/json';
+            const mockHeaders = { 'Content-Type': mockType, 'X-Copi-Mocked': '1' };
+            self.record({
+              id: makeId('net'),
+              timestamp: Date.now(),
+              kind: 'xhr',
+              method: meta.method,
+              url: meta.url,
+              status: mockStatus,
+              statusText: 'Mocked (Copi)',
+              durationMs: 0,
+              requestHeaders: { ...meta.headers },
+              requestBody: reqBody,
+              responseHeaders: mockHeaders,
+              responseBody: truncateBody(mock.responseBody),
+              mocked: true,
+            });
+            setTimeout(() => {
+              Object.defineProperty(this, 'readyState', { configurable: true, value: 4 });
+              Object.defineProperty(this, 'status', { configurable: true, value: mockStatus });
+              Object.defineProperty(this, 'statusText', { configurable: true, value: 'OK (Mocked)' });
+              Object.defineProperty(this, 'responseText', { configurable: true, value: mock.responseBody });
+              Object.defineProperty(this, 'response', { configurable: true, value: mock.responseBody });
+              Object.defineProperty(this, 'getAllResponseHeaders', {
+                configurable: true,
+                value: () => `content-type: ${mockType}\r\nx-copi-mocked: 1\r\n`,
+              });
+              this.dispatchEvent(new Event('readystatechange'));
+              this.dispatchEvent(new Event('load'));
+              this.dispatchEvent(new Event('loadend'));
+            }, 0);
+            return;
+          }
+
           meta.start = performance.now();
           meta.body = stringifyBody(body);
           this.addEventListener('loadend', () => {
@@ -344,7 +550,7 @@ export class CopiNetworkHook {
               resBody = '[Unreadable response]';
             }
             self.record({
-              id: makeId(),
+              id: makeId('net'),
               timestamp: Date.now(),
               kind: 'xhr',
               method: meta.method,
@@ -363,6 +569,83 @@ export class CopiNetworkHook {
       };
     }
 
+    // 3. Hook WebSocket frame logger
+    if (typeof window.WebSocket === 'function') {
+      const OrigWS = window.WebSocket;
+      this.origWebSocket = OrigWS;
+
+      const PatchedWS = function (url: string | URL, protocols?: string | string[]) {
+        const ws = protocols !== undefined ? new OrigWS(url, protocols) : new OrigWS(url);
+        const wsUrl = String(url);
+
+        ws.addEventListener('open', () => {
+          self.recordWs({
+            id: makeId('ws'),
+            timestamp: Date.now(),
+            url: wsUrl,
+            direction: 'open',
+            data: '[Connection opened]',
+            size: 0,
+          });
+        });
+        ws.addEventListener('message', (ev: MessageEvent) => {
+          const text = typeof ev.data === 'string' ? ev.data : `[Binary ${ev.data?.byteLength ?? ev.data?.size ?? 0} bytes]`;
+          self.recordWs({
+            id: makeId('ws'),
+            timestamp: Date.now(),
+            url: wsUrl,
+            direction: 'receive',
+            data: truncateBody(text) ?? '',
+            size: text.length,
+          });
+        });
+        ws.addEventListener('close', (ev: CloseEvent) => {
+          self.recordWs({
+            id: makeId('ws'),
+            timestamp: Date.now(),
+            url: wsUrl,
+            direction: 'close',
+            data: `[Closed code=${ev.code}${ev.reason ? ` reason=${ev.reason}` : ''}]`,
+            size: 0,
+          });
+        });
+        ws.addEventListener('error', () => {
+          self.recordWs({
+            id: makeId('ws'),
+            timestamp: Date.now(),
+            url: wsUrl,
+            direction: 'error',
+            data: '[WebSocket error]',
+            size: 0,
+          });
+        });
+
+        const origSend = ws.send.bind(ws);
+        ws.send = (data: string | ArrayBufferLike | Blob | ArrayBufferView) => {
+          const text = typeof data === 'string' ? data : `[Binary ${'byteLength' in data ? data.byteLength : data.size} bytes]`;
+          self.recordWs({
+            id: makeId('ws'),
+            timestamp: Date.now(),
+            url: wsUrl,
+            direction: 'send',
+            data: truncateBody(text) ?? '',
+            size: text.length,
+          });
+          return origSend(data);
+        };
+
+        return ws;
+      } as unknown as typeof window.WebSocket;
+
+      Object.setPrototypeOf(PatchedWS, OrigWS);
+      PatchedWS.prototype = OrigWS.prototype;
+      Object.defineProperty(PatchedWS, 'CONNECTING', { value: OrigWS.CONNECTING });
+      Object.defineProperty(PatchedWS, 'OPEN', { value: OrigWS.OPEN });
+      Object.defineProperty(PatchedWS, 'CLOSING', { value: OrigWS.CLOSING });
+      Object.defineProperty(PatchedWS, 'CLOSED', { value: OrigWS.CLOSED });
+      window.WebSocket = PatchedWS;
+    }
+
     this.installed = true;
     this.emit();
   }
@@ -373,6 +656,7 @@ export class CopiNetworkHook {
     if (this.origXhrOpen) XMLHttpRequest.prototype.open = this.origXhrOpen;
     if (this.origXhrSetHeader) XMLHttpRequest.prototype.setRequestHeader = this.origXhrSetHeader;
     if (this.origXhrSend) XMLHttpRequest.prototype.send = this.origXhrSend;
+    if (this.origWebSocket) window.WebSocket = this.origWebSocket;
     this.installed = false;
     this.emit();
   }

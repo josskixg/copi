@@ -38,6 +38,10 @@ describe('decoders & token scanner', () => {
     const b64 = Buffer.from(JSON.stringify({ pookie: true })).toString('base64');
     const resB64 = inspectValue(b64);
     expect(resB64.base64DecodedJson).toContain('"pookie": true');
+
+    // Plain API keys / tokens must not produce false-positive Base64 mojibake
+    const resApiKey = inspectValue('pk_demo_998877665544332211');
+    expect(resApiKey.base64Decoded).toBeNull();
   });
 
   test('scanForTokens finds JWTs, Bearer, CSRF and API keys across sources', () => {

@@ -1,11 +1,13 @@
 import type { JSX } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import { scanForTokens } from '../../core/decoders';
+import type { I18nDict } from '../../core/i18n';
 import type { CookieItem, NetworkEntry, StorageEntry, TokenFinding } from '../../types';
 import { CopyIcon } from '../icons';
 import { ValueInspector } from './ValueInspector';
 
 interface TokensTabProps {
+  dict: I18nDict;
   cookies: CookieItem[];
   localEntries: StorageEntry[];
   sessionEntries: StorageEntry[];
@@ -14,6 +16,7 @@ interface TokensTabProps {
 }
 
 export function TokensTab({
+  dict,
   cookies,
   localEntries,
   sessionEntries,
@@ -37,15 +40,15 @@ export function TokensTab({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       <div class="copi-toolbar">
-        <span style={{ fontSize: '12px', color: 'var(--text-1)' }}>
-          Auto-Scanner mendeteksi <b>{findings.length}</b> token/secret di Cookie, Storage &amp; Network headers.
+        <span style={{ fontSize: '12px', color: 'var(--md-on-surface-variant)' }}>
+          <b>{findings.length}</b> — {dict.tokensFound}
         </span>
       </div>
 
       <div class="copi-split">
         <div class="copi-list-pane">
           {findings.length === 0 ? (
-            <div class="copi-empty">Belum ada JWT, Bearer token, CSRF, atau API key terdeteksi.</div>
+            <div class="copi-empty">{dict.tokensEmpty}</div>
           ) : (
             findings.map((f) => (
               <div
@@ -95,14 +98,14 @@ export function TokensTab({
                     <CopyIcon /> Copy Token
                   </button>
                 </div>
-                <div style={{ fontFamily: 'var(--mono)', fontSize: '12px', color: 'var(--accent)', wordBreak: 'break-all' }}>
+                <div style={{ fontFamily: 'var(--md-mono)', fontSize: '12px', color: 'var(--md-primary)', wordBreak: 'break-all' }}>
                   {selected.location}
                 </div>
               </div>
               <ValueInspector value={selected.value} onCopy={onCopy} />
             </div>
           ) : (
-            <div class="copi-empty">Pilih temuan token untuk decode otomatis.</div>
+            <div class="copi-empty">{dict.tokensSelect}</div>
           )}
         </div>
       </div>

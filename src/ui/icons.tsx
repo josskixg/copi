@@ -4,7 +4,8 @@ interface IconProps {
   size?: number;
 }
 
-export function CookieLogoIcon({ size = 20 }: IconProps): JSX.Element {
+/* Brand mark keeps its official baked Cookie-C palette (not a UI glyph). */
+export function CookieLogoIcon({ size = 22 }: IconProps): JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 256 256" fill="none" aria-hidden="true">
       <path
@@ -28,79 +29,123 @@ export function CookieLogoIcon({ size = 20 }: IconProps): JSX.Element {
   );
 }
 
-export function LockIcon({ size = 13, locked = true }: IconProps & { locked?: boolean }): JSX.Element {
+/* All UI icons share currentColor, 24px grid, and consistent 1.75px rendered stroke */
+export function LockIcon({ size = 15, locked = true }: IconProps & { locked?: boolean }): JSX.Element {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="4" y="11" width="16" height="10" rx="2" />
-      {locked ? <path d="M8 11V7a4 4 0 0 1 8 0v4" /> : <path d="M8 11V7a4 4 0 0 1 7.4-2" />}
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4" y="11" width="16" height="10" rx="2" fill={locked ? 'currentColor' : 'none'} fillOpacity={locked ? '0.18' : '0'} vectorEffect="non-scaling-stroke" />
+      {locked ? <path d="M8 11V7a4 4 0 0 1 8 0v4" vectorEffect="non-scaling-stroke" /> : <path d="M8 11V7a4 4 0 0 1 7.4-2" vectorEffect="non-scaling-stroke" />}
     </svg>
   );
 }
 
-export function CopyIcon({ size = 13 }: IconProps): JSX.Element {
+export function CopyIcon({ size = 15 }: IconProps): JSX.Element {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="9" y="9" width="13" height="13" rx="2" />
-      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="9" y="9" width="12" height="12" rx="2" vectorEffect="non-scaling-stroke" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }
 
-export function TrashIcon({ size = 13 }: IconProps): JSX.Element {
+export function TrashIcon({ size = 15 }: IconProps): JSX.Element {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M3 6h18" />
-      <path d="M8 6V4h8v2" />
-      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 6h18" vectorEffect="non-scaling-stroke" />
+      <path d="M8 6V4h8v2" vectorEffect="non-scaling-stroke" />
+      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }
 
-export function PlusIcon({ size = 13 }: IconProps): JSX.Element {
+export function PlusIcon({ size = 15 }: IconProps): JSX.Element {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-      <path d="M12 5v14M5 12h14" />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true">
+      <path d="M12 5v14M5 12h14" vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }
 
-export function RefreshIcon({ size = 13 }: IconProps): JSX.Element {
+export function RefreshIcon({ size = 15 }: IconProps): JSX.Element {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M21 12a9 9 0 1 1-2.6-6.4L21 8" />
-      <path d="M21 3v5h-5" />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 12a9 9 0 1 1-2.6-6.4L21 8" vectorEffect="non-scaling-stroke" />
+      <path d="M21 3v5h-5" vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }
 
-export function CloseIcon({ size = 14 }: IconProps): JSX.Element {
+export function CloseIcon({ size = 16 }: IconProps): JSX.Element {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-      <path d="M18 6 6 18M6 6l12 12" />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true">
+      <path d="M18 6 6 18M6 6l12 12" vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }
 
-export function SunMoonIcon({ size = 14, dark }: IconProps & { dark: boolean }): JSX.Element {
+export function SunMoonIcon({ size = 16, dark }: IconProps & { dark: boolean }): JSX.Element {
   if (dark) {
     return (
-      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-        <circle cx="12" cy="12" r="4" />
-        <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="4" vectorEffect="non-scaling-stroke" />
+        <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" vectorEffect="non-scaling-stroke" />
       </svg>
     );
   }
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }
 
-export function ExternalIcon({ size = 13 }: IconProps): JSX.Element {
+export function ExternalIcon({ size = 15 }: IconProps): JSX.Element {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+export function DockFloatIcon({ size = 15 }: IconProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="2" vectorEffect="non-scaling-stroke" />
+      <rect x="7" y="8" width="10" height="8" rx="1" fill="currentColor" fillOpacity="0.22" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+export function DockBottomIcon({ size = 15 }: IconProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="2" vectorEffect="non-scaling-stroke" />
+      <rect x="3" y="13" width="18" height="7" rx="1" fill="currentColor" fillOpacity="0.22" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+export function DockRightIcon({ size = 15 }: IconProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="2" vectorEffect="non-scaling-stroke" />
+      <rect x="14" y="4" width="7" height="16" rx="1" fill="currentColor" fillOpacity="0.22" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+export function ExpandSheetIcon({ size = 15 }: IconProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+export function CollapseSheetIcon({ size = 15 }: IconProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }
