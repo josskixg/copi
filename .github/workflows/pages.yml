@@ -44,6 +44,16 @@ jobs:
           cp dist/userscript/copi.via.user.js _site/copi.via.user.js
           cp dist/userscript/copi.via-loader.user.js _site/copi.via-loader.user.js
           cp dist/bookmarklet/loader.txt _site/loader.txt
+          cp brand/logo/web-icons/favicon.ico _site/favicon.ico
+          cp brand/logo/web-icons/favicon.svg _site/favicon.svg
+          cp brand/logo/web-icons/favicon-16.png _site/favicon-16.png
+          cp brand/logo/web-icons/favicon-32.png _site/favicon-32.png
+          cp brand/logo/web-icons/favicon-48.png _site/favicon-48.png
+          cp brand/logo/web-icons/apple-touch-icon.png _site/apple-touch-icon.png
+          cp brand/logo/web-icons/icon-192.png _site/icon-192.png
+          cp brand/logo/web-icons/icon-512.png _site/icon-512.png
+          cp brand/logo/web-icons/maskable-512.png _site/maskable-512.png
+          cp brand/logo/web-icons/site.webmanifest _site/site.webmanifest
 
       - uses: actions/configure-pages@v5
         with:

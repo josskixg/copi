@@ -1,5 +1,5 @@
 import type { JSX } from 'preact';
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { CopiAdapter } from '../../adapters/types';
 import { decryptBundlePayload, encryptBundleText, isEncryptedPayload } from '../../core/crypto';
 import { diffSessions } from '../../core/diff';
@@ -32,6 +32,10 @@ interface VaultTabProps {
   currentDomain: string;
   currentUrl: string;
   selectedTabId?: number;
+  flowBaseline?: SessionProfile | null;
+  jumpToDiffSeq?: number;
+  onCaptureBaseline?: () => void;
+  onClearBaseline?: () => void;
   onRefresh: () => Promise<void>;
   onNotify: (msg: string) => void;
   onCopy: (text: string, label?: string) => void;
@@ -50,6 +54,10 @@ export function VaultTab({
   currentDomain,
   currentUrl,
   selectedTabId,
+  flowBaseline = null,
+  jumpToDiffSeq = 0,
+  onCaptureBaseline,
+  onClearBaseline,
   onRefresh,
   onNotify,
   onCopy,
@@ -64,9 +72,18 @@ export function VaultTab({
   const [importPassphrase, setImportPassphrase] = useState('');
   const [replaceExisting, setReplaceExisting] = useState(false);
   const [busy, setBusy] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [diffBaseId, setDiffBaseId] = useState<string>('live');
   const [diffTargetId, setDiffTargetId] = useState<string>('');
+
+  useEffect(() => {
+    if (jumpToDiffSeq > 0 && flowBaseline) {
+      setDiffBaseId('baseline');
+      setDiffTargetId('live');
+      setSubTab('diff');
+    }
+  }, [jumpToDiffSeq, flowBaseline]);
 
   const localMap = useMemo(() => {
     const m: Record<string, string> = {};
@@ -86,17 +103,16 @@ export function VaultTab({
   );
 
   const diffReport = useMemo(() => {
-    const base =
-      diffBaseId === 'live'
-        ? liveSnapshot
-        : profiles.find((p) => p.id === diffBaseId) ?? liveSnapshot;
-    const targetId = diffTargetId || profiles[0]?.id || 'live';
-    const target =
-      targetId === 'live'
-        ? liveSnapshot
-        : profiles.find((p) => p.id === targetId) ?? liveSnapshot;
+    const resolveSnap = (id: string) => {
+      if (id === 'baseline' && flowBaseline) return flowBaseline;
+      if (id === 'live') return liveSnapshot;
+      return profiles.find((p) => p.id === id) ?? liveSnapshot;
+    };
+    const base = resolveSnap(diffBaseId);
+    const targetId = diffTargetId || (flowBaseline ? 'live' : profiles[0]?.id || 'live');
+    const target = resolveSnap(targetId);
     return diffSessions(base, target);
-  }, [diffBaseId, diffTargetId, profiles, liveSnapshot]);
+  }, [diffBaseId, diffTargetId, profiles, liveSnapshot, flowBaseline]);
 
   const exportedRaw = useMemo(() => {
     switch (exportFmt) {
@@ -198,6 +214,49 @@ export function VaultTab({
       onCopy(serialized, 'Encrypted AES-GCM bundle copied');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const importPreview = useMemo(() => {
+    const raw = importText.trim();
+    if (!raw) return null;
+    if (raw.startsWith('{')) {
+      try {
+        const obj = JSON.parse(raw);
+        if (isEncryptedPayload(obj)) {
+          return { kind: 'encrypted' as const, label: 'AES-256-GCM encrypted bundle detected — enter passphrase to import.' };
+        }
+      } catch {
+        // Fall through to general parser
+      }
+    }
+    try {
+      const parsed = parseImportText(raw, currentDomain);
+      const localCount = Object.keys(parsed.localStorage ?? {}).length;
+      const sessionCount = Object.keys(parsed.sessionStorage ?? {}).length;
+      if (parsed.cookies.length === 0 && localCount === 0 && sessionCount === 0) {
+        return { kind: 'warn' as const, label: 'No cookies or storage entries detected yet.' };
+      }
+      const parts = [`${parsed.cookies.length} cookies`];
+      if (localCount > 0) parts.push(`${localCount} localStorage`);
+      if (sessionCount > 0) parts.push(`${sessionCount} sessionStorage`);
+      return { kind: 'ok' as const, label: `Detected: ${parts.join(' · ')}` };
+    } catch {
+      return { kind: 'warn' as const, label: 'Format not recognized yet.' };
+    }
+  }, [importText, currentDomain]);
+
+  const handleLoadImportFile = async (e: Event) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setImportText(text);
+      onNotify(`Loaded "${file.name}" (${file.size} B).`);
+    } catch (err) {
+      onNotify(`File read failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -330,6 +389,34 @@ export function VaultTab({
             Import / cURL
           </button>
         </div>
+        {onCaptureBaseline && (
+          <div style={{ marginLeft: 'auto', display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+            {flowBaseline ? (
+              <>
+                <button
+                  type="button"
+                  class="copi-btn primary sm"
+                  onClick={() => {
+                    setDiffBaseId('baseline');
+                    setDiffTargetId('live');
+                    setSubTab('diff');
+                  }}
+                >
+                  Show Flow Diff
+                </button>
+                {onClearBaseline && (
+                  <button type="button" class="copi-btn sm" onClick={onClearBaseline}>
+                    Clear Baseline
+                  </button>
+                )}
+              </>
+            ) : (
+              <button type="button" class="copi-btn sm" onClick={onCaptureBaseline}>
+                Capture Flow
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <div style={{ flex: 1, overflowY: 'auto', padding: '12px 14px', overscrollBehavior: 'contain' }}>
@@ -433,6 +520,7 @@ export function VaultTab({
                   <span class="copi-label">Base Snapshot</span>
                   <select class="copi-select" value={diffBaseId} onChange={(e) => setDiffBaseId((e.target as HTMLSelectElement).value)}>
                     <option value="live">Current Live Session</option>
+                    {flowBaseline && <option value="baseline">Captured Flow Baseline ({new Date(flowBaseline.createdAt).toLocaleTimeString()})</option>}
                     {profiles.map((p) => (
                       <option key={p.id} value={p.id}>{p.name} ({p.domain})</option>
                     ))}
@@ -440,8 +528,9 @@ export function VaultTab({
                 </label>
                 <label class="copi-field">
                   <span class="copi-label">Target Snapshot</span>
-                  <select class="copi-select" value={diffTargetId || profiles[0]?.id || 'live'} onChange={(e) => setDiffTargetId((e.target as HTMLSelectElement).value)}>
+                  <select class="copi-select" value={diffTargetId || (flowBaseline ? 'live' : profiles[0]?.id || 'live')} onChange={(e) => setDiffTargetId((e.target as HTMLSelectElement).value)}>
                     <option value="live">Current Live Session</option>
+                    {flowBaseline && <option value="baseline">Captured Flow Baseline ({new Date(flowBaseline.createdAt).toLocaleTimeString()})</option>}
                     {profiles.map((p) => (
                       <option key={p.id} value={p.id}>{p.name} ({p.domain})</option>
                     ))}
@@ -560,6 +649,22 @@ export function VaultTab({
           <div class="copi-card">
             <div class="copi-card-title">
               <span>Universal Import (JSON / cookies.txt / Cookie Header / Full cURL / Encrypted Bundle)</span>
+              <div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".json,.txt,.curl,.sh,.copi"
+                  style={{ display: 'none' }}
+                  onChange={handleLoadImportFile}
+                />
+                <button
+                  type="button"
+                  class="copi-btn sm"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  Load File
+                </button>
+              </div>
             </div>
             <textarea
               class="copi-textarea"
@@ -568,6 +673,13 @@ export function VaultTab({
               value={importText}
               onInput={(e) => setImportText((e.target as HTMLTextAreaElement).value)}
             />
+            {importPreview && (
+              <div style={{ marginBottom: '10px' }}>
+                <span class={`copi-badge ${importPreview.kind === 'ok' ? 'green' : importPreview.kind === 'encrypted' ? 'violet' : 'amber'}`}>
+                  {importPreview.label}
+                </span>
+              </div>
+            )}
             <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
               <input
                 class="copi-input"

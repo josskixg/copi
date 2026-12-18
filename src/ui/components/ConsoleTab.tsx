@@ -1,19 +1,36 @@
 import type { JSX } from 'preact';
-import { useState } from 'preact/hooks';
+import { useMemo, useState } from 'preact/hooks';
 import { sharedConsoleHook } from '../../core/console-hook';
 import type { I18nDict } from '../../core/i18n';
-import type { ConsoleEntry } from '../../types';
+import { downloadTextFile } from '../../core/page-utils';
+import type { ConsoleEntry, ConsoleLevel } from '../../types';
+import { CopyIcon } from '../icons';
 
 interface ConsoleTabProps {
   dict: I18nDict;
   entries: ConsoleEntry[];
   canHookPage: boolean;
+  onCopy?: (text: string, label?: string) => void;
+  onNotify?: (msg: string) => void;
 }
 
-export function ConsoleTab({ dict, entries, canHookPage }: ConsoleTabProps): JSX.Element {
+type LevelFilter = 'all' | ConsoleLevel;
+
+export function ConsoleTab({ dict, entries, canHookPage, onCopy, onNotify }: ConsoleTabProps): JSX.Element {
   const [input, setInput] = useState('');
   const [history, setHistory] = useState<string[]>([]);
   const [histIdx, setHistIdx] = useState(-1);
+  const [levelFilter, setLevelFilter] = useState<LevelFilter>('all');
+  const [query, setQuery] = useState('');
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return entries.filter((e) => {
+      if (levelFilter !== 'all' && e.level !== levelFilter) return false;
+      if (!q) return true;
+      return e.text.toLowerCase().includes(q) || e.level.includes(q);
+    });
+  }, [entries, levelFilter, query]);
 
   const run = () => {
     const cmd = input.trim();
@@ -36,6 +53,45 @@ export function ConsoleTab({ dict, entries, canHookPage }: ConsoleTabProps): JSX
           }}
         >
           {sharedConsoleHook.isInstalled() ? '● Hook Active' : 'Enable Console Capture'}
+        </button>
+        <div class="copi-subtabs">
+          {(['all', 'log', 'info', 'warn', 'error', 'result'] as LevelFilter[]).map((lv) => (
+            <button
+              key={lv}
+              type="button"
+              class={`copi-subtab ${levelFilter === lv ? 'active' : ''}`}
+              onClick={() => setLevelFilter(lv)}
+            >
+              {lv === 'all' ? 'All' : lv}
+            </button>
+          ))}
+        </div>
+        <input
+          class="copi-input"
+          type="text"
+          placeholder="Filter logs…"
+          style={{ maxWidth: '140px', padding: '4px 9px' }}
+          value={query}
+          onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
+        />
+        <button
+          type="button"
+          class="copi-btn sm"
+          disabled={filtered.length === 0}
+          onClick={() => onCopy?.(sharedConsoleHook.exportText(filtered), `Copied ${filtered.length} log line(s)`)}
+        >
+          <CopyIcon />
+        </button>
+        <button
+          type="button"
+          class="copi-btn sm"
+          disabled={filtered.length === 0}
+          onClick={() => {
+            downloadTextFile(`copi-console-${Date.now()}.log`, sharedConsoleHook.exportText(filtered));
+            onNotify?.(`Exported ${filtered.length} log line(s).`);
+          }}
+        >
+          .log
         </button>
         <button type="button" class="copi-btn danger sm" disabled={entries.length === 0} onClick={() => sharedConsoleHook.clear()}>
           {dict.clear} ({entries.length})
@@ -61,12 +117,12 @@ export function ConsoleTab({ dict, entries, canHookPage }: ConsoleTabProps): JSX
       </div>
 
       <div class="copi-console-log">
-        {entries.length === 0 ? (
+        {filtered.length === 0 ? (
           <div class="copi-empty">
             {dict.consoleReady} <code>document.cookie</code>, <code>location.href</code>
           </div>
         ) : (
-          entries.map((entry) => (
+          filtered.map((entry) => (
             <div key={entry.id} class={`copi-console-line ${entry.level}`}>
               <span style={{ color: 'var(--md-on-surface-muted)', marginRight: '8px', fontSize: '10.5px', fontVariantNumeric: 'tabular-nums' }}>
                 {new Date(entry.timestamp).toLocaleTimeString()}

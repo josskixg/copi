@@ -6,12 +6,13 @@ import { scanForTokens } from '../core/decoders';
 import { exportCookieHeader, exportCurlSnippet } from '../core/formats';
 import { getDict } from '../core/i18n';
 import { sharedNetworkHook } from '../core/network';
-import { runSnippetCode, togglePageUnlocker, unregisterAllServiceWorkers } from '../core/page-utils';
+import { parseSettingsBackup, runSnippetCode, togglePageUnlocker, unregisterAllServiceWorkers } from '../core/page-utils';
 import { sharedWatcher } from '../core/watcher';
 import type {
   AppLocale,
   ConsoleEntry,
   CookieItem,
+  CopiSettings,
   DomainSummary,
   FreezeRule,
   MockRule,
@@ -41,11 +42,36 @@ import {
   DockRightIcon,
   ExpandSheetIcon,
   ExternalIcon,
+  EyeIcon,
   SunMoonIcon,
 } from './icons';
 
 export type CopiTabId = 'cookies' | 'storage' | 'watcher' | 'tokens' | 'vault' | 'network' | 'console' | 'tools';
 export type DockMode = 'float' | 'bottom' | 'right';
+
+const VALID_TABS: CopiTabId[] = ['cookies', 'storage', 'watcher', 'tokens', 'vault', 'network', 'console', 'tools'];
+
+function clampFabPos(pos: { x: number; y: number }): { x: number; y: number } {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+  return {
+    x: Math.max(8, Math.min(Math.max(8, vw - 60), pos.x)),
+    y: Math.max(8, Math.min(Math.max(8, vh - 60), pos.y)),
+  };
+}
+
+function clampWinPos(pos: { x: number; y: number; w: number; h: number }): { x: number; y: number; w: number; h: number } {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+  const w = Math.max(360, Math.min(Math.max(360, vw - 16), pos.w));
+  const h = Math.max(280, Math.min(Math.max(280, vh - 16), pos.h));
+  return {
+    x: Math.max(0, Math.min(Math.max(0, vw - 160), pos.x)),
+    y: Math.max(0, Math.min(Math.max(0, vh - 60), pos.y)),
+    w,
+    h,
+  };
+}
 
 export interface AppProps {
   adapter: CopiAdapter;
@@ -86,12 +112,17 @@ async function copyTextSafe(text: string): Promise<boolean> {
 
 export function App({ adapter, displayMode, initialOpen = true, isPopup = false }: AppProps): JSX.Element {
   const [open, setOpen] = useState(displayMode === 'full' ? true : initialOpen);
+  const [fabHidden, setFabHidden] = useState(false);
   const [hiddenForPicker, setHiddenForPicker] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [locale, setLocale] = useState<AppLocale>('en');
   const [dock, setDock] = useState<DockMode>('float');
   const [sheetHeightVh, setSheetHeightVh] = useState<number>(72);
   const [activeTab, setActiveTab] = useState<CopiTabId>('cookies');
+  const [maskSecrets, setMaskSecrets] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(false);
+  const [flowBaseline, setFlowBaseline] = useState<SessionProfile | null>(null);
+  const [jumpToDiffSeq, setJumpToDiffSeq] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [cmdOpen, setCmdOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -236,6 +267,18 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
     [adapter, selectedDomain, selectedTabId, notify, refreshIdbAndCacheCounts],
   );
 
+  const persistSettings = useCallback(
+    async (patch: Partial<CopiSettings>) => {
+      try {
+        const s = await adapter.getSettings();
+        await adapter.saveSettings({ ...s, ...patch });
+      } catch {
+        // ignore storage quota or denied persistence
+      }
+    },
+    [adapter],
+  );
+
   // Initial settings + data load (include initial IDB/Cache count once)
   useEffect(() => {
     adapter
@@ -244,10 +287,50 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
         setTheme(s.theme);
         setLocale(s.locale ?? 'en');
         setProtectedDomains(s.protectedDomains ?? []);
+        if (s.dock === 'float' || s.dock === 'bottom' || s.dock === 'right') {
+          setDock(s.dock);
+        }
+        if (typeof s.sheetHeightVh === 'number' && Number.isFinite(s.sheetHeightVh)) {
+          setSheetHeightVh(Math.max(28, Math.min(96, Math.round(s.sheetHeightVh))));
+        }
+        if (s.activeTab && VALID_TABS.includes(s.activeTab as CopiTabId)) {
+          setActiveTab(s.activeTab as CopiTabId);
+        }
+        if (s.winPos && Number.isFinite(s.winPos.x) && Number.isFinite(s.winPos.y)) {
+          setWinPos(clampWinPos(s.winPos));
+        }
+        if (s.fabPos && Number.isFinite(s.fabPos.x) && Number.isFinite(s.fabPos.y)) {
+          setFabPos(clampFabPos(s.fabPos));
+        }
+        setMaskSecrets(Boolean(s.maskSecrets));
+        setAutoRefresh(Boolean(s.autoRefresh));
+        if (Array.isArray(s.mockRules) && s.mockRules.length > 0) {
+          sharedNetworkHook.setMockRules(s.mockRules);
+        }
       })
       .catch(() => {});
     refreshData(undefined, undefined, true);
   }, []);
+
+  // Re-clamp floating coordinates when viewport resizes or mobile rotates
+  useEffect(() => {
+    const onResize = () => {
+      setFabPos((pos) => clampFabPos(pos));
+      setWinPos((pos) => clampWinPos(pos));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Visibility-aware auto-refresh loop (skips heavy IDB/Cache counts)
+  useEffect(() => {
+    if (!autoRefresh || !open) return;
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      void refreshData();
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [autoRefresh, open, refreshData]);
 
   // Subscribe to Watcher, Network (HTTP + WS + Mocks) & Console hooks
   useEffect(() => {
@@ -277,6 +360,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
     const onKey = (e: KeyboardEvent) => {
       if (e.altKey && e.shiftKey && e.code === 'KeyC' && displayMode === 'overlay') {
         e.preventDefault();
+        setFabHidden(false);
         setOpen((v) => !v);
         return;
       }
@@ -293,6 +377,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
   useEffect(() => {
     const onToggle = () => {
       if (displayMode === 'overlay') {
+        setFabHidden(false);
         setOpen((v) => {
           const next = !v;
           if (next) refreshData();
@@ -307,24 +392,48 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
   const toggleTheme = async () => {
     const next = theme === 'dark' ? 'light' : 'dark';
     setTheme(next);
-    try {
-      const s = await adapter.getSettings();
-      await adapter.saveSettings({ ...s, theme: next });
-    } catch {
-      // ignore
-    }
+    await persistSettings({ theme: next });
   };
 
   const toggleLocale = async () => {
     const next: AppLocale = locale === 'en' ? 'id' : 'en';
     setLocale(next);
-    try {
-      const s = await adapter.getSettings();
-      await adapter.saveSettings({ ...s, locale: next });
-    } catch {
-      // ignore
-    }
+    await persistSettings({ locale: next });
     notify(next === 'id' ? 'Bahasa: Indonesia' : 'Language: English');
+  };
+
+  const toggleMaskSecrets = async () => {
+    const next = !maskSecrets;
+    setMaskSecrets(next);
+    await persistSettings({ maskSecrets: next });
+    notify(next ? 'Secret masking ON (Safe share mode).' : 'Secret masking OFF.');
+  };
+
+  const toggleAutoRefresh = async () => {
+    const next = !autoRefresh;
+    setAutoRefresh(next);
+    await persistSettings({ autoRefresh: next });
+    notify(next ? 'Auto-refresh ON (2s).' : 'Auto-refresh OFF.');
+  };
+
+  const changeDock = (next: DockMode) => {
+    setDock(next);
+    void persistSettings({ dock: next });
+  };
+
+  const changeTab = (next: CopiTabId) => {
+    setActiveTab(next);
+    void persistSettings({ activeTab: next });
+  };
+
+  const hideFabTemporarily = () => {
+    setOpen(false);
+    setFabHidden(true);
+    notify(
+      adapter.capabilities.canHookPage
+        ? 'Floating button hidden. Restore via 3-finger tap or Alt+Shift+C.'
+        : 'Floating button hidden. Restore via Alt+Shift+C.',
+    );
   };
 
   const handleToggleProtectDomain = async (domain: string) => {
@@ -335,12 +444,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
       ? protectedDomains.filter((p) => p.toLowerCase() !== clean)
       : [...protectedDomains, clean];
     setProtectedDomains(next);
-    try {
-      const s = await adapter.getSettings();
-      await adapter.saveSettings({ ...s, protectedDomains: next });
-    } catch {
-      // ignore
-    }
+    await persistSettings({ protectedDomains: next });
     notify(exists ? `Unprotected "${clean}".` : `Protected "${clean}".`);
   };
 
@@ -387,8 +491,79 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
     setFreezeRules(next);
   };
 
+  const handleMockRulesChange = (rules: MockRule[]) => {
+    void persistSettings({ mockRules: rules });
+  };
+
+  const makeLiveSnapshot = useCallback(
+    (name: string): SessionProfile => {
+      const localMap: Record<string, string> = {};
+      for (const e of localEntries) localMap[e.key] = e.value;
+      const sessionMap: Record<string, string> = {};
+      for (const e of sessionEntries) sessionMap[e.key] = e.value;
+      return {
+        id: `auto-${Date.now().toString(36)}`,
+        name,
+        origin: ctx.origin,
+        domain: ctx.domain,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        cookies: cookies.map((c) => ({ ...c })),
+        localStorage: localMap,
+        sessionStorage: sessionMap,
+      };
+    },
+    [cookies, localEntries, sessionEntries, ctx.origin, ctx.domain],
+  );
+
+  const saveAutoBackup = async (reason: string) => {
+    if (cookies.length === 0 && localEntries.length === 0 && sessionEntries.length === 0) return;
+    try {
+      const snap = makeLiveSnapshot(`[Auto-Backup] ${reason} (${new Date().toLocaleTimeString()})`);
+      await adapter.saveProfile(snap);
+      const all = await adapter.listProfiles();
+      const autoList = all
+        .filter((p) => p.name.startsWith('[Auto-Backup]'))
+        .sort((a, b) => b.createdAt - a.createdAt);
+      for (const old of autoList.slice(3)) {
+        await adapter.deleteProfile(old.id).catch(() => {});
+      }
+    } catch {
+      // Do not block the destructive action if vault storage is full
+    }
+  };
+
+  const handleCaptureBaseline = () => {
+    setFlowBaseline(makeLiveSnapshot(`Baseline (${new Date().toLocaleTimeString()})`));
+    notify('Flow baseline captured. Perform actions, then click "Show Flow Diff".');
+  };
+
+  const handleRestoreBackup = async (raw: string) => {
+    const backup = parseSettingsBackup(raw);
+    const cur = await adapter.getSettings();
+    const merged: CopiSettings = {
+      ...cur,
+      ...backup.settings,
+      mockRules: backup.mockRules,
+    };
+    await adapter.saveSettings(merged);
+    await adapter.saveFreezeRules(backup.freezeRules);
+    await adapter.saveSnippets(backup.snippets);
+    sharedNetworkHook.setMockRules(backup.mockRules);
+    setTheme(merged.theme);
+    setLocale(merged.locale ?? 'en');
+    setProtectedDomains(merged.protectedDomains ?? []);
+    setMaskSecrets(Boolean(merged.maskSecrets));
+    setAutoRefresh(Boolean(merged.autoRefresh));
+    setFreezeRules(backup.freezeRules);
+    setSnippets(backup.snippets);
+    if (merged.dock === 'float' || merged.dock === 'bottom' || merged.dock === 'right') setDock(merged.dock);
+    notify('Settings, rules, mocks & snippets restored.');
+  };
+
   const handleHardResetOrigin = async () => {
     try {
+      await saveAutoBackup(`Hard Reset ${ctx.domain}`);
       await adapter.clearCookies(ctx.domain);
       await adapter.clearStorage('localStorage', selectedTabId);
       await adapter.clearStorage('sessionStorage', selectedTabId);
@@ -432,7 +607,11 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
         refreshData();
       } else {
         const snapRight = ev.clientX > window.innerWidth / 2;
-        setFabPos((pos) => ({ x: snapRight ? window.innerWidth - 64 : 10, y: pos.y }));
+        setFabPos((pos) => {
+          const snapped = clampFabPos({ x: snapRight ? window.innerWidth - 64 : 10, y: pos.y });
+          void persistSettings({ fabPos: snapped });
+          return snapped;
+        });
       }
     };
 
@@ -469,7 +648,11 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
       window.removeEventListener('pointercancel', onCancel);
       if (!moved) {
         // Quick tap on handle cycles between half (48vh) and expanded (94vh)
-        setSheetHeightVh((h) => (h >= 86 ? 48 : 94));
+        setSheetHeightVh((h) => {
+          const next = h >= 86 ? 48 : 94;
+          void persistSettings({ sheetHeightVh: next });
+          return next;
+        });
         return;
       }
       const vh = window.innerHeight || 1;
@@ -477,6 +660,9 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
       if (finalPct < 20) {
         setOpen(false);
         setSheetHeightVh(72);
+        void persistSettings({ sheetHeightVh: 72 });
+      } else {
+        void persistSettings({ sheetHeightVh: Math.max(28, Math.min(96, finalPct)) });
       }
     };
 
@@ -491,7 +677,11 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
   };
 
   const toggleSheetExpand = () => {
-    setSheetHeightVh((h) => (h >= 86 ? 48 : 95));
+    setSheetHeightVh((h) => {
+      const next = h >= 86 ? 48 : 95;
+      void persistSettings({ sheetHeightVh: next });
+      return next;
+    });
   };
 
   const startWindowDrag = (e: PointerEvent) => {
@@ -500,17 +690,20 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
     const startX = e.clientX;
     const startY = e.clientY;
     const orig = { ...winPos };
+    let latest = orig;
 
     const onMove = (ev: PointerEvent) => {
-      setWinPos({
+      latest = clampWinPos({
         ...orig,
-        x: Math.max(0, Math.min(window.innerWidth - 160, orig.x + (ev.clientX - startX))),
-        y: Math.max(0, Math.min(window.innerHeight - 60, orig.y + (ev.clientY - startY))),
+        x: orig.x + (ev.clientX - startX),
+        y: orig.y + (ev.clientY - startY),
       });
+      setWinPos(latest);
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      void persistSettings({ winPos: latest });
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -521,17 +714,20 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
     const startX = e.clientX;
     const startY = e.clientY;
     const orig = { ...winPos };
+    let latest = orig;
 
     const onMove = (ev: PointerEvent) => {
-      setWinPos({
+      latest = clampWinPos({
         ...orig,
-        w: Math.max(420, Math.min(window.innerWidth - orig.x, orig.w + (ev.clientX - startX))),
-        h: Math.max(300, Math.min(window.innerHeight - orig.y, orig.h + (ev.clientY - startY))),
+        w: Math.max(420, orig.w + (ev.clientX - startX)),
+        h: Math.max(300, orig.h + (ev.clientY - startY)),
       });
+      setWinPos(latest);
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      void persistSettings({ winPos: latest });
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -580,16 +776,34 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
       id: `nav-${t.id}`,
       group: 'Tab',
       label: `Open ${t.label}`,
-      run: () => setActiveTab(t.id),
+      run: () => changeTab(t.id),
     }));
     list.push(
       { id: 'act-refresh', group: 'Action', label: 'Refresh cookies & storage', run: () => refreshData() },
+      { id: 'act-flow-diff', group: 'Action', label: flowBaseline ? 'Show Flow Diff (Baseline → Live)' : 'Capture Flow Baseline (for Diff)', run: () => {
+        if (flowBaseline) {
+          changeTab('vault');
+          setJumpToDiffSeq((n) => n + 1);
+        } else {
+          handleCaptureBaseline();
+        }
+      } },
+      { id: 'act-autorefresh', group: 'Action', label: autoRefresh ? 'Disable Auto-Refresh (2s)' : 'Enable Auto-Refresh (2s)', run: () => toggleAutoRefresh() },
+      { id: 'act-mask', group: 'View', label: maskSecrets ? 'Unmask Secrets (show raw values)' : 'Mask Secrets (safe screenshot mode)', run: () => toggleMaskSecrets() },
       { id: 'act-copy-hdr', group: 'Export', label: 'Copy Cookie: header', run: () => handleCopy(exportCookieHeader(cookies), 'Cookie header copied') },
       { id: 'act-copy-curl', group: 'Export', label: 'Copy cURL snippet', run: () => handleCopy(exportCurlSnippet(cookies, ctx.url), 'cURL copied') },
       { id: 'act-theme', group: 'View', label: `Switch to ${theme === 'dark' ? 'Light' : 'Dark'} theme`, run: () => toggleTheme() },
       { id: 'act-lang', group: 'View', label: `Switch language to ${locale === 'en' ? 'Bahasa Indonesia' : 'English'}`, run: () => toggleLocale() },
       { id: 'act-protect', group: 'Safety', label: `Toggle protection for ${ctx.domain}`, run: () => handleToggleProtectDomain(ctx.domain) },
     );
+    if (displayMode === 'overlay') {
+      list.push({
+        id: 'act-hide-fab',
+        group: 'View',
+        label: 'Hide Floating Button (3-finger tap / Alt+Shift+C to restore)',
+        run: () => hideFabTemporarily(),
+      });
+    }
     if (adapter.capabilities.canHookPage) {
       list.push({
         id: 'act-unlock',
@@ -616,13 +830,13 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
         label: `${c.name}`,
         hint: c.domain,
         run: () => {
-          setActiveTab('cookies');
+          changeTab('cookies');
           setSearchQuery(c.name);
         },
       });
     }
     return list;
-  }, [tabDefs, cookies, ctx, theme, locale, adapter.capabilities.canHookPage]);
+  }, [tabDefs, cookies, ctx, theme, locale, maskSecrets, autoRefresh, flowBaseline, displayMode, adapter.capabilities.canHookPage]);
 
   const panelClasses = [
     'copi-panel',
@@ -661,7 +875,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
 
   return (
     <div ref={rootRef} class="copi-root" data-theme={theme}>
-      {displayMode === 'overlay' && !open && (
+      {displayMode === 'overlay' && !open && !fabHidden && (
         <button
           type="button"
           class="copi-fab"
@@ -717,6 +931,28 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
 
             <button
               type="button"
+              class={`copi-icon-btn ${maskSecrets ? 'active' : ''}`}
+              onClick={toggleMaskSecrets}
+              title={maskSecrets ? 'Secrets masked (safe share mode) — click to reveal' : 'Mask secret values for safe screenshots'}
+              aria-label={maskSecrets ? 'Unmask secret values' : 'Mask secret values'}
+              aria-pressed={maskSecrets}
+            >
+              <EyeIcon off={maskSecrets} />
+            </button>
+
+            <button
+              type="button"
+              class={`copi-icon-btn ${autoRefresh ? 'active' : ''}`}
+              onClick={toggleAutoRefresh}
+              title={autoRefresh ? 'Auto-refresh ON (2s) — click to pause' : 'Enable Auto-Refresh (2s)'}
+              aria-label={autoRefresh ? 'Disable auto-refresh' : 'Enable auto-refresh'}
+              aria-pressed={autoRefresh}
+            >
+              {autoRefresh ? 'LIVE' : 'Auto'}
+            </button>
+
+            <button
+              type="button"
               class="copi-icon-btn"
               onClick={toggleLocale}
               title="Toggle language (EN / ID)"
@@ -752,7 +988,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
                 <button
                   type="button"
                   class={`copi-seg-btn ${dock === 'float' ? 'active' : ''}`}
-                  onClick={() => setDock('float')}
+                  onClick={() => changeDock('float')}
                   title="Floating Window"
                   aria-label="Floating Window"
                   aria-pressed={dock === 'float'}
@@ -762,7 +998,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
                 <button
                   type="button"
                   class={`copi-seg-btn ${dock === 'bottom' ? 'active' : ''}`}
-                  onClick={() => setDock('bottom')}
+                  onClick={() => changeDock('bottom')}
                   title="Dock Bottom"
                   aria-label="Dock Bottom"
                   aria-pressed={dock === 'bottom'}
@@ -772,7 +1008,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
                 <button
                   type="button"
                   class={`copi-seg-btn ${dock === 'right' ? 'active' : ''}`}
-                  onClick={() => setDock('right')}
+                  onClick={() => changeDock('right')}
                   title="Dock Right"
                   aria-label="Dock Right"
                   aria-pressed={dock === 'right'}
@@ -823,7 +1059,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
                 key={t.id}
                 type="button"
                 class={`copi-tab ${activeTab === t.id ? 'active' : ''}`}
-                onClick={() => setActiveTab(t.id)}
+                onClick={() => changeTab(t.id)}
               >
                 <span>{t.label}</span>
                 {t.count !== undefined && <span class="copi-tab-count">{t.count}</span>}
@@ -842,6 +1078,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
                 currentDomain={ctx.domain}
                 freezeRules={freezeRules}
                 protectedDomains={protectedDomains}
+                maskSecrets={maskSecrets}
                 searchQuery={searchQuery}
                 onSearchChange={setSearchQuery}
                 onDomainChange={(dom) => {
@@ -851,6 +1088,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
                 onRefresh={() => refreshData()}
                 onToggleFreeze={handleToggleCookieFreeze}
                 onToggleProtectDomain={handleToggleProtectDomain}
+                onAutoBackup={saveAutoBackup}
                 onNotify={notify}
                 onCopy={handleCopy}
               />
@@ -871,6 +1109,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
                   refreshData(undefined, id);
                 }}
                 freezeRules={freezeRules}
+                maskSecrets={maskSecrets}
                 searchQuery={searchQuery}
                 onRefresh={() => refreshData(undefined, selectedTabId, true)}
                 onToggleStorageFreeze={handleToggleStorageFreeze}
@@ -900,6 +1139,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
                 localEntries={localEntries}
                 sessionEntries={sessionEntries}
                 networkEntries={networkEntries}
+                maskSecrets={maskSecrets}
                 onCopy={handleCopy}
               />
             )}
@@ -916,6 +1156,13 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
                 currentDomain={ctx.domain}
                 currentUrl={ctx.url}
                 selectedTabId={selectedTabId}
+                flowBaseline={flowBaseline}
+                jumpToDiffSeq={jumpToDiffSeq}
+                onCaptureBaseline={handleCaptureBaseline}
+                onClearBaseline={() => {
+                  setFlowBaseline(null);
+                  notify('Flow baseline cleared.');
+                }}
                 onRefresh={() => refreshData()}
                 onNotify={notify}
                 onCopy={handleCopy}
@@ -929,7 +1176,9 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
                 wsFrames={wsFrames}
                 mockRules={mockRules}
                 canHookPage={adapter.capabilities.canHookPage}
+                currentUrl={ctx.url}
                 searchQuery={searchQuery}
+                onMockRulesChange={handleMockRulesChange}
                 onNotify={notify}
                 onCopy={handleCopy}
               />
@@ -940,6 +1189,8 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
                 dict={dict}
                 entries={consoleEntries}
                 canHookPage={adapter.capabilities.canHookPage}
+                onCopy={handleCopy}
+                onNotify={notify}
               />
             )}
 
@@ -950,7 +1201,16 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
                 canHookPage={adapter.capabilities.canHookPage}
                 currentDomain={ctx.domain}
                 snippets={snippets}
+                cookies={cookies}
+                localEntries={localEntries}
+                sessionEntries={sessionEntries}
+                networkEntries={networkEntries}
+                consoleEntries={consoleEntries}
+                freezeRules={freezeRules}
+                mockRules={mockRules}
+                maskSecrets={maskSecrets}
                 onSaveSnippets={handleSaveSnippets}
+                onRestoreBackup={handleRestoreBackup}
                 onHardResetOrigin={handleHardResetOrigin}
                 onHidePanelForPicker={setHiddenForPicker}
                 onNotify={notify}

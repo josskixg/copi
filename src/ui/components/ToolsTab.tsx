@@ -1,17 +1,34 @@
 import { Fragment, type JSX } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { CopiAdapter } from '../../adapters/types';
+import { auditCookies } from '../../core/audit';
+import { scanForTokens } from '../../core/decoders';
 import { getLastPickedElement, startElementPicker, stopElementPicker } from '../../core/elements';
 import type { I18nDict } from '../../core/i18n';
 import {
+  buildDiagnosticReport,
+  buildSettingsBackup,
+  DEFAULT_SNIPPETS,
+  downloadTextFile,
   formatBytes,
   gatherEnvironmentInfo,
   isPageUnlocked,
+  parseSettingsBackup,
   runSnippetCode,
   togglePageUnlocker,
   unregisterAllServiceWorkers,
 } from '../../core/page-utils';
-import type { EnvironmentInfo, PickedElementInfo, SnippetItem } from '../../types';
+import type {
+  ConsoleEntry,
+  CookieItem,
+  FreezeRule,
+  MockRule,
+  NetworkEntry,
+  EnvironmentInfo,
+  PickedElementInfo,
+  SnippetItem,
+  StorageEntry,
+} from '../../types';
 import { CopyIcon, PlusIcon, RefreshIcon, TrashIcon } from '../icons';
 
 interface ToolsTabProps {
@@ -20,7 +37,16 @@ interface ToolsTabProps {
   canHookPage: boolean;
   currentDomain: string;
   snippets: SnippetItem[];
+  cookies?: CookieItem[];
+  localEntries?: StorageEntry[];
+  sessionEntries?: StorageEntry[];
+  networkEntries?: NetworkEntry[];
+  consoleEntries?: ConsoleEntry[];
+  freezeRules?: FreezeRule[];
+  mockRules?: MockRule[];
+  maskSecrets?: boolean;
   onSaveSnippets: (snippets: SnippetItem[]) => Promise<void>;
+  onRestoreBackup?: (raw: string) => Promise<void>;
   onHardResetOrigin: () => Promise<void>;
   onHidePanelForPicker: (hide: boolean) => void;
   onNotify: (msg: string) => void;
@@ -35,13 +61,23 @@ export function ToolsTab({
   canHookPage,
   currentDomain,
   snippets,
+  cookies = [],
+  localEntries = [],
+  sessionEntries = [],
+  networkEntries = [],
+  consoleEntries = [],
+  freezeRules = [],
+  mockRules = [],
+  maskSecrets = false,
   onSaveSnippets,
+  onRestoreBackup,
   onHardResetOrigin,
   onHidePanelForPicker,
   onNotify,
   onCopy,
 }: ToolsTabProps): JSX.Element {
   const [subTab, setSubTab] = useState<ToolSubTab>('elements');
+  const settingsFileRef = useRef<HTMLInputElement | null>(null);
 
   // Element picker state
   const [picking, setPicking] = useState(false);
@@ -291,6 +327,22 @@ export function ToolsTab({
               </div>
             )}
 
+            {snippets.length === 0 && !editingSnippet && (
+              <div class="copi-empty" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
+                <span>No snippets saved.</span>
+                <button
+                  type="button"
+                  class="copi-btn sm"
+                  onClick={async () => {
+                    await onSaveSnippets(DEFAULT_SNIPPETS);
+                    onNotify(`Restored ${DEFAULT_SNIPPETS.length} default snippets.`);
+                  }}
+                >
+                  Restore Default Snippets
+                </button>
+              </div>
+            )}
+
             {snippets.map((s) => (
               <div key={s.id} class="copi-card">
                 <div class="copi-card-title">
@@ -372,6 +424,93 @@ export function ToolsTab({
               </div>
               <p style={{ margin: '8px 0 0', fontSize: '11.5px', color: 'var(--md-on-surface-muted)' }}>
                 Runtime: {adapter.capabilities.label}
+              </p>
+            </div>
+
+            <div class="copi-card">
+              <div class="copi-card-title"><span>Diagnostic Report &amp; Settings Backup</span></div>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  class="copi-btn primary sm"
+                  onClick={async () => {
+                    const env = envInfo ?? (await gatherEnvironmentInfo().catch(() => null));
+                    const rep = buildDiagnosticReport({
+                      domain: currentDomain,
+                      env,
+                      audit: auditCookies(cookies),
+                      tokens: scanForTokens({ cookies, localStorage: localEntries, sessionStorage: sessionEntries, network: networkEntries }),
+                      consoleEntries,
+                      networkEntries,
+                      maskSecrets,
+                    });
+                    downloadTextFile(`copi-report-${currentDomain || 'page'}.md`, rep.markdown, 'text/markdown;charset=utf-8');
+                    onNotify(`Downloaded report (.md)${maskSecrets ? ' with secrets masked' : ''}.`);
+                  }}
+                >
+                  Report (.md)
+                </button>
+                <button
+                  type="button"
+                  class="copi-btn sm"
+                  onClick={async () => {
+                    const env = envInfo ?? (await gatherEnvironmentInfo().catch(() => null));
+                    const rep = buildDiagnosticReport({
+                      domain: currentDomain,
+                      env,
+                      audit: auditCookies(cookies),
+                      tokens: scanForTokens({ cookies, localStorage: localEntries, sessionStorage: sessionEntries, network: networkEntries }),
+                      consoleEntries,
+                      networkEntries,
+                      maskSecrets,
+                    });
+                    downloadTextFile(`copi-report-${currentDomain || 'page'}.json`, rep.json, 'application/json');
+                    onNotify(`Downloaded report (.json)${maskSecrets ? ' with secrets masked' : ''}.`);
+                  }}
+                >
+                  Report (.json)
+                </button>
+                <button
+                  type="button"
+                  class="copi-btn sm"
+                  onClick={async () => {
+                    const settings = await adapter.getSettings();
+                    const json = buildSettingsBackup({ settings, freezeRules, mockRules, snippets });
+                    downloadTextFile(`copi-settings-backup.json`, json, 'application/json');
+                    onNotify('Exported settings, freeze rules, mocks & snippets.');
+                  }}
+                >
+                  Export Settings
+                </button>
+                {onRestoreBackup && (
+                  <>
+                    <input
+                      ref={settingsFileRef}
+                      type="file"
+                      accept=".json"
+                      style={{ display: 'none' }}
+                      onChange={async (e) => {
+                        const input = e.target as HTMLInputElement;
+                        const file = input.files?.[0];
+                        input.value = '';
+                        if (!file) return;
+                        try {
+                          const raw = await file.text();
+                          parseSettingsBackup(raw);
+                          await onRestoreBackup(raw);
+                        } catch (err) {
+                          onNotify(`Import failed: ${err instanceof Error ? err.message : String(err)}`);
+                        }
+                      }}
+                    />
+                    <button type="button" class="copi-btn sm" onClick={() => settingsFileRef.current?.click()}>
+                      Import Settings
+                    </button>
+                  </>
+                )}
+              </div>
+              <p style={{ margin: '8px 0 0', fontSize: '11.5px', color: 'var(--md-on-surface-muted)' }}>
+                Diagnostic reports automatically redact tokens when Mask Secrets is ON. Settings backup includes protected domains, freeze rules, mock rules, and snippets.
               </p>
             </div>
 

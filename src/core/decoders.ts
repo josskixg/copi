@@ -166,6 +166,32 @@ function truncatePreview(val: string, max = 72): string {
   return `${val.slice(0, max - 1)}…`;
 }
 
+function base64UrlEncodeUtf8(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+export function reencodeJwt(
+  header: Record<string, unknown>,
+  payload: Record<string, unknown>,
+  signature = '',
+): string {
+  const h = base64UrlEncodeUtf8(JSON.stringify(header));
+  const p = base64UrlEncodeUtf8(JSON.stringify(payload));
+  const isNone = String(header.alg ?? '').toLowerCase() === 'none';
+  return `${h}.${p}.${isNone ? '' : signature}`;
+}
+
+export function maskSecretValue(val: string): string {
+  if (!val) return '';
+  if (val.length <= 6) return '•'.repeat(val.length);
+  return `${val.slice(0, 4)}…•••• (${val.length})`;
+}
+
 function classifyByKeyAndValue(
   key: string,
   value: string,

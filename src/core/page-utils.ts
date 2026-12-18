@@ -1,4 +1,15 @@
-import type { EnvironmentInfo, SnippetItem } from '../types';
+import type {
+  ConsoleEntry,
+  CookieAuditReport,
+  CopiSettings,
+  EnvironmentInfo,
+  FreezeRule,
+  MockRule,
+  NetworkEntry,
+  SnippetItem,
+  TokenFinding,
+} from '../types';
+import { maskSecretValue } from './decoders';
 
 const UNLOCK_STYLE_ID = '__copi_unlock_style__';
 let unlockCleanup: (() => void) | null = null;
@@ -138,4 +149,166 @@ export function formatBytes(bytes: number | null): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+export function downloadTextFile(filename: string, content: string, mime = 'text/plain;charset=utf-8'): void {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export interface DiagnosticReportInput {
+  domain: string;
+  env: EnvironmentInfo | null;
+  audit: CookieAuditReport;
+  tokens: TokenFinding[];
+  consoleEntries: ConsoleEntry[];
+  networkEntries: NetworkEntry[];
+  maskSecrets: boolean;
+}
+
+export function buildDiagnosticReport(input: DiagnosticReportInput): {
+  json: string;
+  markdown: string;
+} {
+  const consoleErrors = input.consoleEntries
+    .filter((e) => e.level === 'error')
+    .map((e) => ({ time: new Date(e.timestamp).toISOString(), text: e.text }));
+
+  const failedRequests = input.networkEntries
+    .filter((r) => r.status === 0 || r.status >= 400)
+    .map((r) => ({
+      time: new Date(r.timestamp).toISOString(),
+      method: r.method,
+      url: r.url,
+      status: r.status,
+      durationMs: r.durationMs,
+      error: r.error ?? null,
+    }));
+
+  const tokens = input.tokens.map((t) => ({
+    source: t.source,
+    location: t.location,
+    kind: t.kind,
+    preview: input.maskSecrets ? maskSecretValue(t.value) : t.preview,
+    expired: t.jwt?.isExpired ?? null,
+  }));
+
+  const payload = {
+    format: 'copi-diagnostic-report',
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    domain: input.domain,
+    secretsMasked: input.maskSecrets,
+    environment: input.env,
+    cookieAudit: input.audit,
+    tokens,
+    consoleErrors,
+    failedRequests,
+  };
+
+  const lines: string[] = [
+    `# Copi Diagnostic Report — ${input.domain || 'unknown'}`,
+    '',
+    `- Generated: ${payload.generatedAt}`,
+    `- Secrets Masked: ${input.maskSecrets ? 'Yes' : 'No'}`,
+    `- Cookie Audit Score: **${input.audit.score}/100** (${input.audit.totalCookies} cookies, ${input.audit.httpOnlyCount} HttpOnly, ${input.audit.headerBytes} B header)`,
+    `- Tokens Found: ${tokens.length}`,
+    `- Console Errors: ${consoleErrors.length}`,
+    `- Failed HTTP Requests (0 / >=400): ${failedRequests.length}`,
+    '',
+  ];
+
+  if (input.env) {
+    lines.push(
+      '## Environment',
+      `- URL: ${input.env.url}`,
+      `- Viewport: ${input.env.viewport} @ ${input.env.dpr}x`,
+      `- Online / Cookies: ${input.env.online} / ${input.env.cookieEnabled}`,
+      `- User-Agent: ${input.env.userAgent}`,
+      '',
+    );
+  }
+
+  if (input.audit.issues.length > 0) {
+    lines.push('## Cookie Audit Issues');
+    for (const iss of input.audit.issues) {
+      lines.push(`- [${iss.severity.toUpperCase()}] **${iss.title}** (${iss.cookieName ?? iss.domain ?? 'origin'}): ${iss.detail}`);
+    }
+    lines.push('');
+  }
+
+  if (tokens.length > 0) {
+    lines.push('## Detected Tokens');
+    for (const t of tokens) {
+      lines.push(`- [${t.kind.toUpperCase()}] \`${t.location}\` (${t.source}): \`${t.preview}\``);
+    }
+    lines.push('');
+  }
+
+  if (consoleErrors.length > 0) {
+    lines.push('## Console Errors');
+    for (const e of consoleErrors) {
+      lines.push(`- \`${e.time}\`: ${e.text.replace(/\n/g, ' ')}`);
+    }
+    lines.push('');
+  }
+
+  if (failedRequests.length > 0) {
+    lines.push('## Failed Network Requests');
+    for (const r of failedRequests) {
+      lines.push(`- \`${r.method} ${r.url}\` → **${r.status || 'ERR'}** (${r.durationMs}ms)${r.error ? ` — ${r.error}` : ''}`);
+    }
+    lines.push('');
+  }
+
+  return { json: JSON.stringify(payload, null, 2), markdown: lines.join('\n') };
+}
+
+export interface CopiSettingsBackup {
+  format: 'copi-settings-backup';
+  version: 1;
+  exportedAt: string;
+  settings: Partial<CopiSettings>;
+  freezeRules: FreezeRule[];
+  mockRules: MockRule[];
+  snippets: SnippetItem[];
+}
+
+export function buildSettingsBackup(input: {
+  settings: CopiSettings;
+  freezeRules: FreezeRule[];
+  mockRules: MockRule[];
+  snippets: SnippetItem[];
+}): string {
+  const backup: CopiSettingsBackup = {
+    format: 'copi-settings-backup',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    settings: input.settings,
+    freezeRules: input.freezeRules,
+    mockRules: input.mockRules,
+    snippets: input.snippets,
+  };
+  return JSON.stringify(backup, null, 2);
+}
+
+export function parseSettingsBackup(raw: string): CopiSettingsBackup {
+  const parsed = JSON.parse(raw) as Partial<CopiSettingsBackup>;
+  if (!parsed || parsed.format !== 'copi-settings-backup') {
+    throw new Error('Not a valid Copi settings backup JSON.');
+  }
+  return {
+    format: 'copi-settings-backup',
+    version: 1,
+    exportedAt: typeof parsed.exportedAt === 'string' ? parsed.exportedAt : new Date().toISOString(),
+    settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {},
+    freezeRules: Array.isArray(parsed.freezeRules) ? parsed.freezeRules : [],
+    mockRules: Array.isArray(parsed.mockRules) ? parsed.mockRules : [],
+    snippets: Array.isArray(parsed.snippets) ? parsed.snippets : [],
+  };
 }

@@ -1,6 +1,6 @@
 import type { JSX } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
-import { scanForTokens } from '../../core/decoders';
+import { maskSecretValue, scanForTokens } from '../../core/decoders';
 import type { I18nDict } from '../../core/i18n';
 import type { CookieItem, NetworkEntry, StorageEntry, TokenFinding } from '../../types';
 import { CopyIcon } from '../icons';
@@ -12,6 +12,7 @@ interface TokensTabProps {
   localEntries: StorageEntry[];
   sessionEntries: StorageEntry[];
   networkEntries: NetworkEntry[];
+  maskSecrets?: boolean;
   onCopy: (text: string, label?: string) => void;
 }
 
@@ -21,6 +22,7 @@ export function TokensTab({
   localEntries,
   sessionEntries,
   networkEntries,
+  maskSecrets = false,
   onCopy,
 }: TokensTabProps): JSX.Element {
   const findings = useMemo(
@@ -78,7 +80,7 @@ export function TokensTab({
                   )}
                 </div>
                 <div class="copi-row-name">{f.location}</div>
-                <div class="copi-row-val">{f.preview}</div>
+                <div class="copi-row-val">{maskSecrets ? maskSecretValue(f.value) : f.preview}</div>
               </div>
             ))
           )}
@@ -102,7 +104,7 @@ export function TokensTab({
                   {selected.location}
                 </div>
               </div>
-              <ValueInspector value={selected.value} onCopy={onCopy} />
+              <ValueInspector value={selected.value} maskSecrets={maskSecrets} onCopy={onCopy} />
             </div>
           ) : (
             <div class="copi-empty">{dict.tokensSelect}</div>

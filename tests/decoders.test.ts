@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { decodeJwt, inspectValue, scanForTokens } from '../src/core/decoders';
+import { decodeJwt, inspectValue, maskSecretValue, reencodeJwt, scanForTokens } from '../src/core/decoders';
 
 function makeJwt(header: object, payload: object, sig = 'sig12345678'): string {
   const b64u = (obj: object) =>
@@ -75,5 +75,25 @@ describe('decoders & token scanner', () => {
     expect(findings.some((f) => f.kind === 'csrf' && f.source === 'cookie')).toBe(true);
     expect(findings.some((f) => f.kind === 'api-key' && f.source === 'localStorage')).toBe(true);
     expect(findings.some((f) => f.kind === 'bearer' && f.source === 'network')).toBe(true);
+  });
+
+  test('maskSecretValue redacts short and long secret values cleanly', () => {
+    expect(maskSecretValue('')).toBe('');
+    expect(maskSecretValue('abc')).toBe('•••');
+    expect(maskSecretValue('123456')).toBe('••••••');
+    expect(maskSecretValue('eyJhbGciOiJIUzI1NiJ9')).toBe('eyJh…•••• (20)');
+  });
+
+  test('reencodeJwt roundtrips UTF-8 claims and strips signature for alg:none', () => {
+    const token = reencodeJwt({ alg: 'HS256', typ: 'JWT' }, { sub: 'pookie', role: 'admin', note: 'héllo' }, 'origSig');
+    const decoded = decodeJwt(token);
+    expect(decoded).not.toBeNull();
+    expect(decoded!.payload.role).toBe('admin');
+    expect(decoded!.payload.note).toBe('héllo');
+    expect(decoded!.signature).toBe('origSig');
+
+    const unsigned = reencodeJwt({ alg: 'none', typ: 'JWT' }, { sub: 'local-test' }, 'ignoredSig');
+    expect(unsigned.endsWith('.')).toBe(true);
+    expect(decodeJwt(unsigned)?.header.alg).toBe('none');
   });
 });

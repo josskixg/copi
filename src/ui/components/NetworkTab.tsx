@@ -1,7 +1,9 @@
 import type { JSX } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
-import { buildCurlFromNetwork, buildFetchFromNetwork, sharedNetworkHook } from '../../core/network';
+import { parseCurlCommand } from '../../core/formats';
+import { buildCurlFromNetwork, buildFetchFromNetwork, buildHarLog, sharedNetworkHook } from '../../core/network';
 import type { I18nDict } from '../../core/i18n';
+import { downloadTextFile } from '../../core/page-utils';
 import type { MockRule, NetworkEntry, WebSocketFrame } from '../../types';
 import { CopyIcon, PlusIcon, RefreshIcon, TrashIcon } from '../icons';
 import { ValueInspector } from './ValueInspector';
@@ -12,7 +14,9 @@ interface NetworkTabProps {
   wsFrames: WebSocketFrame[];
   mockRules: MockRule[];
   canHookPage: boolean;
+  currentUrl?: string;
   searchQuery: string;
+  onMockRulesChange?: (rules: MockRule[]) => void;
   onNotify: (msg: string) => void;
   onCopy: (text: string, label?: string) => void;
 }
@@ -26,7 +30,9 @@ export function NetworkTab({
   wsFrames,
   mockRules,
   canHookPage,
+  currentUrl,
   searchQuery,
+  onMockRulesChange,
   onNotify,
   onCopy,
 }: NetworkTabProps): JSX.Element {
@@ -42,6 +48,8 @@ export function NetworkTab({
     headersJson: string;
     body: string;
   } | null>(null);
+  const [curlInput, setCurlInput] = useState('');
+  const [showCurlBox, setShowCurlBox] = useState(false);
 
   // Mock / Block rule form
   const [newRule, setNewRule] = useState<{
@@ -129,8 +137,32 @@ export function NetworkTab({
       contentType: 'application/json',
       responseBody: newRule.responseBody,
     });
+    onMockRulesChange?.(sharedNetworkHook.getMockRules());
     setNewRule({ ...newRule, urlPattern: '' });
     onNotify('Intercept rule added.');
+  };
+
+  const handleParseCurl = () => {
+    const raw = curlInput.trim();
+    if (!raw) {
+      onNotify('Paste a cURL command first.');
+      return;
+    }
+    const parsed = parseCurlCommand(raw);
+    if (!parsed || !parsed.url) {
+      onNotify('Could not find a URL in that cURL command.');
+      return;
+    }
+    setEditReq({
+      method: parsed.method || 'GET',
+      url: parsed.url,
+      headersJson: JSON.stringify(parsed.headers ?? {}, null, 2),
+      body: parsed.body ?? '',
+    });
+    setShowCurlBox(false);
+    setCurlInput('');
+    setSubTab('http');
+    onNotify(`Parsed ${parsed.method} ${parsed.url}`);
   };
 
   return (
@@ -178,7 +210,28 @@ export function NetworkTab({
                 ))}
               </div>
             )}
-            <div style={{ marginLeft: 'auto', display: 'flex', gap: '5px' }}>
+            <div style={{ marginLeft: 'auto', display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                class={`copi-btn sm ${showCurlBox ? 'primary' : ''}`}
+                onClick={() => {
+                  setSubTab('http');
+                  setShowCurlBox((v) => !v);
+                }}
+              >
+                Paste cURL
+              </button>
+              <button
+                type="button"
+                class="copi-btn sm"
+                disabled={entries.length === 0}
+                onClick={() => {
+                  downloadTextFile(`copi-network-${Date.now()}.har`, buildHarLog(entries, currentUrl), 'application/json');
+                  onNotify(`Exported ${entries.length} request(s) as .har`);
+                }}
+              >
+                .har
+              </button>
               <button
                 type="button"
                 class="copi-btn sm"
@@ -247,6 +300,24 @@ export function NetworkTab({
           </div>
 
           <div class="copi-detail-pane">
+            {showCurlBox && (
+              <div class="copi-card" style={{ marginBottom: '10px' }}>
+                <div class="copi-card-title">
+                  <span>Import cURL into Edit &amp; Replay</span>
+                  <button type="button" class="copi-btn sm" onClick={() => setShowCurlBox(false)}>Close</button>
+                </div>
+                <textarea
+                  class="copi-textarea"
+                  style={{ minHeight: '96px', marginBottom: '8px' }}
+                  placeholder="Paste curl -X POST 'https://...' -H '...' --data-raw '...'"
+                  value={curlInput}
+                  onInput={(e) => setCurlInput((e.target as HTMLTextAreaElement).value)}
+                />
+                <button type="button" class="copi-btn primary sm" onClick={handleParseCurl}>
+                  Parse &amp; Load
+                </button>
+              </div>
+            )}
             {editReq ? (
               <div class="copi-card">
                 <div class="copi-card-title">
@@ -433,10 +504,25 @@ export function NetworkTab({
                     <span style={{ fontFamily: 'var(--md-mono)', color: 'var(--md-on-surface)' }}>{r.urlPattern}</span>
                   </div>
                   <div style={{ display: 'flex', gap: '6px' }}>
-                    <button type="button" class={`copi-btn sm ${r.enabled ? 'primary' : ''}`} onClick={() => sharedNetworkHook.toggleMockRule(r.id)}>
+                    <button
+                      type="button"
+                      class={`copi-btn sm ${r.enabled ? 'primary' : ''}`}
+                      onClick={() => {
+                        sharedNetworkHook.toggleMockRule(r.id);
+                        onMockRulesChange?.(sharedNetworkHook.getMockRules());
+                      }}
+                    >
                       {r.enabled ? 'Enabled' : 'Disabled'}
                     </button>
-                    <button type="button" class="copi-btn danger sm" aria-label="Delete rule" onClick={() => sharedNetworkHook.removeMockRule(r.id)}>
+                    <button
+                      type="button"
+                      class="copi-btn danger sm"
+                      aria-label="Delete rule"
+                      onClick={() => {
+                        sharedNetworkHook.removeMockRule(r.id);
+                        onMockRulesChange?.(sharedNetworkHook.getMockRules());
+                      }}
+                    >
                       <TrashIcon />
                     </button>
                   </div>

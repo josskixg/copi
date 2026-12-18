@@ -2,7 +2,7 @@ import type { JSX } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import type { CopiAdapter } from '../../adapters/types';
 import { auditCookies, estimateCookieHeaderBytes } from '../../core/audit';
-import { decodeJwt } from '../../core/decoders';
+import { decodeJwt, maskSecretValue } from '../../core/decoders';
 import { exportCookieHeader } from '../../core/formats';
 import type { I18nDict } from '../../core/i18n';
 import type { CookieItem, CookieMutationInput, DomainSummary, FreezeRule, SameSiteMode } from '../../types';
@@ -18,17 +18,19 @@ interface CookieTabProps {
   currentDomain: string;
   freezeRules: FreezeRule[];
   protectedDomains: string[];
+  maskSecrets?: boolean;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   onDomainChange: (dom: string) => void;
   onRefresh: () => Promise<void>;
   onToggleFreeze: (cookie: CookieItem) => Promise<void>;
   onToggleProtectDomain: (domain: string) => Promise<void>;
+  onAutoBackup?: (reason: string) => Promise<void>;
   onNotify: (msg: string, undo?: { label: string; run: () => Promise<void> }) => void;
   onCopy: (text: string, label?: string) => void;
 }
 
-type CookieFilter = 'all' | 'httpOnly' | 'secure' | 'jwt' | 'frozen' | 'audit';
+type CookieFilter = 'all' | 'httpOnly' | 'secure' | 'jwt' | 'expiring' | 'frozen' | 'audit';
 
 function toMutationInput(c: CookieItem, override?: Partial<CookieMutationInput>): CookieMutationInput {
   return {
@@ -64,12 +66,14 @@ export function CookieTab({
   currentDomain,
   freezeRules,
   protectedDomains,
+  maskSecrets = false,
   searchQuery,
   onSearchChange,
   onDomainChange,
   onRefresh,
   onToggleFreeze,
   onToggleProtectDomain,
+  onAutoBackup,
   onNotify,
   onCopy,
 }: CookieTabProps): JSX.Element {
@@ -104,10 +108,12 @@ export function CookieTab({
   const filtered = useMemo(() => {
     if (filter === 'audit') return cookies;
     const q = searchQuery.trim().toLowerCase();
+    const nowSec = Date.now() / 1000;
     return cookies.filter((c) => {
       if (filter === 'httpOnly' && !c.httpOnly) return false;
       if (filter === 'secure' && !c.secure) return false;
       if (filter === 'jwt' && !decodeJwt(c.value)) return false;
+      if (filter === 'expiring' && (!c.expirationDate || c.expirationDate - nowSec > 86400)) return false;
       if (filter === 'frozen' && !isCookieFrozen(c)) return false;
       if (!q) return true;
       return (
@@ -285,11 +291,12 @@ export function CookieTab({
     if (!confirm(`Delete ${deletable.length} cookies on ${label}${skipNote}?`)) return;
     setBusy(true);
     try {
+      await onAutoBackup?.(`Before Clear (${label})`);
       const snapshots = deletable.map((c) => ({ ...c }));
       for (const c of deletable) await adapter.deleteCookie(c);
       setCheckedIds(new Set());
       await onRefresh();
-      onNotify(`Deleted ${snapshots.length} cookies${skipNote}.`, {
+      onNotify(`Deleted ${snapshots.length} cookies${skipNote} (auto-backed up).`, {
         label: dict.undo,
         run: async () => {
           for (const s of snapshots) await adapter.setCookie(toMutationInput(s));
@@ -302,14 +309,30 @@ export function CookieTab({
     }
   };
 
+  const handleBulkFlags = async (targets: CookieItem[], patch: Partial<CookieMutationInput>, label: string) => {
+    setBusy(true);
+    try {
+      for (const c of targets) {
+        await adapter.setCookie(toMutationInput(c, patch));
+      }
+      await onRefresh();
+      onNotify(`Updated ${targets.length} cookie(s): ${label}.`);
+    } catch (err) {
+      onNotify(`Update failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleClearUnprotected = async () => {
     if (!adapter.clearUnprotectedCookies) return;
     if (!confirm(`Clear all cookies EXCEPT ${protectedDomains.length} protected domain(s)?`)) return;
     setBusy(true);
     try {
+      await onAutoBackup?.('Before Clear Unprotected');
       const removed = await adapter.clearUnprotectedCookies(protectedDomains);
       await onRefresh();
-      onNotify(`Cleared ${removed} unprotected cookies.`);
+      onNotify(`Cleared ${removed} unprotected cookies (auto-backed up).`);
     } finally {
       setBusy(false);
     }
@@ -344,7 +367,7 @@ export function CookieTab({
         />
 
         <div class="copi-subtabs">
-          {(['all', 'httpOnly', 'secure', 'jwt', 'frozen', 'audit'] as CookieFilter[]).map((f) => (
+          {(['all', 'httpOnly', 'secure', 'jwt', 'expiring', 'frozen', 'audit'] as CookieFilter[]).map((f) => (
             <button
               key={f}
               type="button"
@@ -359,9 +382,11 @@ export function CookieTab({
                     ? 'Secure'
                     : f === 'jwt'
                       ? 'JWT'
-                      : f === 'frozen'
-                        ? dict.frozen
-                        : `Audit (${auditReport.issues.length})`}
+                      : f === 'expiring'
+                        ? '<24h'
+                        : f === 'frozen'
+                          ? dict.frozen
+                          : `Audit (${auditReport.issues.length})`}
             </button>
           ))}
         </div>
@@ -398,8 +423,20 @@ export function CookieTab({
       {checkedIds.size > 0 && (
         <div class="copi-bulk-bar">
           <span class="copi-badge amber">{checkedIds.size} {dict.selectedCount}</span>
-          <button type="button" class="copi-btn sm" onClick={() => handleExtendExpiry(checkedCookies, 30)}>
+          <button type="button" class="copi-btn sm" disabled={busy} onClick={() => handleExtendExpiry(checkedCookies, 30)}>
             {dict.extend30d}
+          </button>
+          <button type="button" class="copi-btn sm" disabled={busy} onClick={() => handleBulkFlags(checkedCookies, { secure: true }, 'Secure=true')}>
+            +Secure
+          </button>
+          <button type="button" class="copi-btn sm" disabled={busy} onClick={() => handleBulkFlags(checkedCookies, { sameSite: 'lax' }, 'SameSite=Lax')}>
+            Lax
+          </button>
+          <button type="button" class="copi-btn sm" disabled={busy} onClick={() => handleBulkFlags(checkedCookies, { sameSite: 'strict' }, 'SameSite=Strict')}>
+            Strict
+          </button>
+          <button type="button" class="copi-btn sm" disabled={busy} onClick={() => handleBulkFlags(checkedCookies, { sameSite: 'no_restriction', secure: true }, 'SameSite=None+Secure')}>
+            None
           </button>
           <button
             type="button"
@@ -511,7 +548,7 @@ export function CookieTab({
                         {c.domain}
                       </span>
                     </div>
-                    <div class="copi-row-val">{c.value || '(empty)'}</div>
+                    <div class="copi-row-val">{c.value ? (maskSecrets ? maskSecretValue(c.value) : c.value) : '(empty)'}</div>
                     <div class="copi-row-badges">
                       {c.httpOnly && <span class="copi-badge amber">HttpOnly</span>}
                       {c.secure && <span class="copi-badge sky">Secure</span>}
@@ -699,7 +736,7 @@ export function CookieTab({
                   </div>
                 </div>
 
-                <ValueInspector value={selectedCookie.value} onCopy={onCopy} />
+                <ValueInspector value={selectedCookie.value} maskSecrets={maskSecrets} onCopy={onCopy} />
               </div>
             ) : (
               <div class="copi-empty">Select a cookie to inspect, auto-decode, or freeze.</div>

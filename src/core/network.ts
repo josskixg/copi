@@ -1,5 +1,7 @@
 import type { MockRule, NetworkEntry, WebSocketFrame } from '../types';
 
+declare const __COPI_VERSION__: string | undefined;
+
 const MAX_NETWORK_ENTRIES = 200;
 const MAX_WS_FRAMES = 200;
 const MAX_BODY_CHARS = 32_768;
@@ -96,6 +98,87 @@ export function buildFetchFromNetwork(entry: NetworkEntry): string {
     opts.body = entry.requestBody;
   }
   return `fetch(${JSON.stringify(entry.url)}, ${JSON.stringify(opts, null, 2)}).then(r => r.text()).then(console.log);`;
+}
+
+export function buildHarLog(entries: NetworkEntry[], pageUrl?: string): string {
+  const toPairs = (rec: Record<string, string>) =>
+    Object.entries(rec).map(([name, value]) => ({ name, value }));
+
+  const harEntries = entries.map((e) => {
+    const contentType =
+      e.responseHeaders['content-type'] ?? e.responseHeaders['Content-Type'] ?? 'text/plain';
+    const reqContentType =
+      e.requestHeaders['content-type'] ?? e.requestHeaders['Content-Type'] ?? 'text/plain';
+    let queryString: Array<{ name: string; value: string }> = [];
+    try {
+      const u = new URL(e.url, pageUrl || 'http://localhost');
+      queryString = Array.from(u.searchParams.entries()).map(([name, value]) => ({ name, value }));
+    } catch {
+      queryString = [];
+    }
+    const bodyText = e.responseBody ?? '';
+    return {
+      startedDateTime: new Date(e.timestamp).toISOString(),
+      time: Math.max(0, e.durationMs),
+      request: {
+        method: e.method,
+        url: e.url,
+        httpVersion: 'HTTP/1.1',
+        headers: toPairs(e.requestHeaders),
+        queryString,
+        headersSize: -1,
+        bodySize: e.requestBody ? e.requestBody.length : 0,
+        ...(e.requestBody
+          ? { postData: { mimeType: reqContentType, text: e.requestBody } }
+          : {}),
+      },
+      response: {
+        status: e.status,
+        statusText: e.statusText || '',
+        httpVersion: 'HTTP/1.1',
+        headers: toPairs(e.responseHeaders),
+        content: {
+          size: bodyText.length,
+          mimeType: contentType,
+          text: bodyText,
+        },
+        redirectURL: '',
+        headersSize: -1,
+        bodySize: bodyText.length,
+      },
+      cache: {},
+      timings: {
+        send: 0,
+        wait: Math.max(0, e.durationMs),
+        receive: 0,
+      },
+      comment: e.mocked ? 'Mocked/Blocked by Copi' : e.error ?? '',
+    };
+  });
+
+  return JSON.stringify(
+    {
+      log: {
+        version: '1.2',
+        creator: { name: 'Copi (Cookie Pookie)', version: typeof __COPI_VERSION__ === 'string' ? __COPI_VERSION__ : '1.1.0' },
+        ...(pageUrl
+          ? {
+              pages: [
+                {
+                  startedDateTime: new Date().toISOString(),
+                  id: 'page_1',
+                  title: pageUrl,
+                  pageTimings: { onContentLoad: -1, onLoad: -1 },
+                },
+              ],
+            }
+          : {}),
+        entries: harEntries,
+      },
+    },
+    null,
+    2,
+  );
 }
 
 export function matchMockRule(rules: MockRule[], method: string, url: string): MockRule | null {

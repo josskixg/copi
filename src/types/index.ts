@@ -304,4 +304,12 @@ export interface CopiSettings {
   watcherEnabled: boolean;
   networkEnabled: boolean;
   consoleEnabled: boolean;
+  dock?: 'float' | 'bottom' | 'right';
+  sheetHeightVh?: number;
+  activeTab?: string;
+  winPos?: { x: number; y: number; w: number; h: number };
+  fabPos?: { x: number; y: number };
+  maskSecrets?: boolean;
+  autoRefresh?: boolean;
+  mockRules?: MockRule[];
 }

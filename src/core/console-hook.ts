@@ -38,6 +38,8 @@ export class CopiConsoleHook {
   private entries: ConsoleEntry[] = [];
   private listeners = new Set<Listener>();
   private originals: Partial<Record<'log' | 'info' | 'warn' | 'error', (...args: unknown[]) => void>> = {};
+  private onWinError: ((ev: ErrorEvent) => void) | null = null;
+  private onUnhandledRejection: ((ev: PromiseRejectionEvent) => void) | null = null;
 
   subscribe(fn: Listener): () => void {
     this.listeners.add(fn);
@@ -61,6 +63,12 @@ export class CopiConsoleHook {
   clear(): void {
     this.entries = [];
     this.emit();
+  }
+
+  exportText(entries: ConsoleEntry[] = this.entries): string {
+    return entries
+      .map((e) => `[${new Date(e.timestamp).toISOString()}] [${e.level.toUpperCase()}] ${e.text}`)
+      .join('\n');
   }
 
   isInstalled(): boolean {
@@ -112,6 +120,18 @@ export class CopiConsoleHook {
         this.push(level, text);
       };
     }
+    if (typeof window !== 'undefined') {
+      this.onWinError = (ev: ErrorEvent) => {
+        const loc = ev.filename ? ` (${ev.filename}:${ev.lineno}:${ev.colno})` : '';
+        const errText = ev.error instanceof Error ? formatConsoleArg(ev.error) : `${ev.message || 'Script error'}${loc}`;
+        this.push('error', `[Uncaught Error] ${errText}`);
+      };
+      this.onUnhandledRejection = (ev: PromiseRejectionEvent) => {
+        this.push('error', `[Unhandled Rejection] ${formatConsoleArg(ev.reason)}`);
+      };
+      window.addEventListener('error', this.onWinError);
+      window.addEventListener('unhandledrejection', this.onUnhandledRejection);
+    }
     this.installed = true;
     this.emit();
   }
@@ -123,6 +143,12 @@ export class CopiConsoleHook {
         (console as unknown as Record<string, unknown>)[level] = fn;
       }
     }
+    if (typeof window !== 'undefined') {
+      if (this.onWinError) window.removeEventListener('error', this.onWinError);
+      if (this.onUnhandledRejection) window.removeEventListener('unhandledrejection', this.onUnhandledRejection);
+    }
+    this.onWinError = null;
+    this.onUnhandledRejection = null;
     this.originals = {};
     this.installed = false;
     this.emit();

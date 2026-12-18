@@ -947,6 +947,7 @@ export const COPI_STYLES = /* css */ `
     height: var(--copi-sheet-h, 72vh) !important;
     max-height: 96vh !important;
     min-height: 220px !important;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
     border-radius: 28px 28px 0 0 !important;
     border-left: none;
     border-right: none;
@@ -971,6 +972,11 @@ export const COPI_STYLES = /* css */ `
     padding: 4px 10px 6px 12px;
     min-height: 46px;
     gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .copi-header::-webkit-scrollbar {
+    display: none;
   }
   .copi-cap-pill {
     display: none;

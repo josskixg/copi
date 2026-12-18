@@ -1,8 +1,9 @@
 import type { JSX } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { CopiAdapter } from '../../adapters/types';
+import { maskSecretValue } from '../../core/decoders';
 import type { I18nDict } from '../../core/i18n';
-import { formatBytes } from '../../core/page-utils';
+import { downloadTextFile, formatBytes } from '../../core/page-utils';
 import type {
   CacheBucketInfo,
   FreezeRule,
@@ -25,6 +26,7 @@ interface StorageTabProps {
   selectedTabId: number | undefined;
   onSelectTab: (tabId: number) => void;
   freezeRules: FreezeRule[];
+  maskSecrets?: boolean;
   searchQuery: string;
   onRefresh: () => Promise<void>;
   onToggleStorageFreeze: (target: 'localStorage' | 'sessionStorage', entry: StorageEntry) => Promise<void>;
@@ -45,6 +47,7 @@ export function StorageTab({
   selectedTabId,
   onSelectTab,
   freezeRules,
+  maskSecrets = false,
   searchQuery,
   onRefresh,
   onToggleStorageFreeze,
@@ -317,7 +320,7 @@ export function StorageTab({
                         {entry.size} B
                       </span>
                     </div>
-                    <div class="copi-row-val">{entry.value || '(empty)'}</div>
+                    <div class="copi-row-val">{entry.value ? (maskSecrets ? maskSecretValue(entry.value) : entry.value) : '(empty)'}</div>
                     {frozen && (
                       <div class="copi-row-badges">
                         <span class="copi-badge sky">{dict.frozen}</span>
@@ -391,7 +394,7 @@ export function StorageTab({
                     Area: {subTab} · Size: {selectedEntry.size} chars
                   </div>
                 </div>
-                <ValueInspector value={selectedEntry.value} onCopy={onCopy} />
+                <ValueInspector value={selectedEntry.value} maskSecrets={maskSecrets} onCopy={onCopy} />
               </div>
             ) : (
               <div class="copi-empty">Select a key to inspect &amp; auto-decode.</div>
@@ -466,6 +469,41 @@ export function StorageTab({
                     onClick={() => onCopy(JSON.stringify(filteredRecords.map((r) => r.value), null, 2), 'Store JSON copied')}
                   >
                     <CopyIcon /> Export
+                  </button>
+                  <button
+                    type="button"
+                    class="copi-btn sm"
+                    onClick={() => {
+                      downloadTextFile(
+                        `copi-idb-${activeDb}-${activeStore}.json`,
+                        JSON.stringify(filteredRecords.map((r) => ({ key: r.key, value: r.value })), null, 2),
+                        'application/json',
+                      );
+                      onNotify(`Downloaded ${filteredRecords.length} record(s).`);
+                    }}
+                  >
+                    .json
+                  </button>
+                  <button
+                    type="button"
+                    class="copi-btn sm"
+                    onClick={async () => {
+                      const info = dbs.find((d) => d.name === activeDb);
+                      if (!info) return;
+                      const dump: Record<string, unknown[]> = {};
+                      for (const st of info.stores) {
+                        const recs = await adapter.readIndexedDbRecords(info.name, st.name, selectedTabId).catch(() => []);
+                        dump[st.name] = recs.map((r) => ({ key: r.key, value: r.value }));
+                      }
+                      downloadTextFile(
+                        `copi-idb-db-${info.name}.json`,
+                        JSON.stringify({ database: info.name, version: info.version, exportedAt: new Date().toISOString(), stores: dump }, null, 2),
+                        'application/json',
+                      );
+                      onNotify(`Exported DB "${info.name}" (${info.stores.length} stores).`);
+                    }}
+                  >
+                    Full DB
                   </button>
                   <button
                     type="button"
