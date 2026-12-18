@@ -4,7 +4,7 @@ import { sharedConsoleHook } from '../../core/console-hook';
 import type { I18nDict } from '../../core/i18n';
 import { downloadTextFile } from '../../core/page-utils';
 import type { ConsoleEntry, ConsoleLevel } from '../../types';
-import { CopyIcon } from '../icons';
+import { CopyIcon, DotIcon } from '../icons';
 
 interface ConsoleTabProps {
   dict: I18nDict;
@@ -52,7 +52,7 @@ export function ConsoleTab({ dict, entries, canHookPage, onCopy, onNotify }: Con
             else sharedConsoleHook.install();
           }}
         >
-          {sharedConsoleHook.isInstalled() ? '● Hook Active' : 'Enable Console Capture'}
+          {sharedConsoleHook.isInstalled() ? <><DotIcon /> Hook Active</> : 'Enable Console Capture'}
         </button>
         <div class="copi-subtabs">
           {(['all', 'log', 'info', 'warn', 'error', 'result'] as LevelFilter[]).map((lv) => (

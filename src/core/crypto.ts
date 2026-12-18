@@ -1,4 +1,5 @@
 import type { EncryptedCopiPayload } from '../types';
+import { COPI_SCHEMA_VERSION } from '../version';
 
 const PBKDF2_ITERATIONS = 150_000;
 
@@ -55,7 +56,7 @@ export async function encryptBundleText(plaintext: string, passphrase: string): 
 
   return {
     format: 'copi-encrypted-bundle',
-    version: 1,
+    version: COPI_SCHEMA_VERSION,
     alg: 'AES-256-GCM',
     kdf: 'PBKDF2-SHA256',
     iterations: PBKDF2_ITERATIONS,
@@ -66,7 +67,7 @@ export async function encryptBundleText(plaintext: string, passphrase: string): 
 }
 
 export async function decryptBundlePayload(payload: EncryptedCopiPayload, passphrase: string): Promise<string> {
-  if (payload.format !== 'copi-encrypted-bundle' || payload.version !== 1) {
+  if (payload.format !== 'copi-encrypted-bundle' || payload.version !== COPI_SCHEMA_VERSION) {
     throw new Error('Format bundle terenkripsi Copi tidak valid.');
   }
   if (!passphrase) {
@@ -95,4 +96,67 @@ export function isEncryptedPayload(obj: unknown): obj is EncryptedCopiPayload {
     (obj as Record<string, unknown>).format === 'copi-encrypted-bundle' &&
     typeof (obj as Record<string, unknown>).ciphertext === 'string'
   );
+}
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  return bytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function base64UrlToBytes(b64u: string): Uint8Array<ArrayBuffer> {
+  const std = b64u.replace(/-/g, '+').replace(/_/g, '/');
+  const pad = std.length % 4 === 0 ? '' : '='.repeat(4 - (std.length % 4));
+  return base64ToBytes(std + pad);
+}
+
+async function streamBytes(input: Uint8Array<ArrayBuffer>, transform: GenericTransformStream): Promise<Uint8Array<ArrayBuffer>> {
+  const blobStream = new Blob([input]).stream().pipeThrough(transform);
+  const ab = await new Response(blobStream).arrayBuffer();
+  return new Uint8Array(ab);
+}
+
+export function inspectShareString(raw: string): { encrypted: boolean } | null {
+  const t = raw.trim();
+  if (/^copi1e:[A-Za-z0-9_-]{8,}$/.test(t)) return { encrypted: true };
+  if (/^copi1u?:[A-Za-z0-9_-]{8,}$/.test(t)) return { encrypted: false };
+  return null;
+}
+
+export async function encodeShareString(plaintext: string, passphrase?: string): Promise<string> {
+  const rawBytes = new Uint8Array(new TextEncoder().encode(plaintext));
+  let innerToken: string;
+  if (typeof CompressionStream !== 'undefined') {
+    const gz = await streamBytes(rawBytes, new CompressionStream('gzip'));
+    innerToken = `copi1:${bytesToBase64Url(gz)}`;
+  } else {
+    innerToken = `copi1u:${bytesToBase64Url(rawBytes)}`;
+  }
+  const pass = passphrase?.trim() ?? '';
+  if (pass.length > 0) {
+    const enc = await encryptBundleText(innerToken, pass);
+    const encBytes = new TextEncoder().encode(JSON.stringify(enc));
+    return `copi1e:${bytesToBase64Url(encBytes)}`;
+  }
+  return innerToken;
+}
+
+export async function decodeShareString(token: string, passphrase?: string): Promise<string> {
+  const t = token.trim();
+  if (t.startsWith('copi1e:')) {
+    const encJson = new TextDecoder().decode(base64UrlToBytes(t.slice('copi1e:'.length)));
+    const payload = JSON.parse(encJson) as EncryptedCopiPayload;
+    const inner = await decryptBundlePayload(payload, passphrase ?? '');
+    return decodeShareString(inner);
+  }
+  if (t.startsWith('copi1u:')) {
+    return new TextDecoder().decode(base64UrlToBytes(t.slice('copi1u:'.length)));
+  }
+  if (t.startsWith('copi1:')) {
+    if (typeof DecompressionStream === 'undefined') {
+      throw new Error('DecompressionStream (gzip) tidak didukung di browser ini.');
+    }
+    const gz = base64UrlToBytes(t.slice('copi1:'.length));
+    const out = await streamBytes(gz, new DecompressionStream('gzip'));
+    return new TextDecoder().decode(out);
+  }
+  throw new Error('Format share string Copi tidak dikenali.');
 }

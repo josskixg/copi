@@ -58,7 +58,7 @@ const EN = {
   newSnippet: 'New Snippet',
   hardReset: 'Hard Reset Origin',
   unlockCopy: 'Unlock Copy & Right-Click',
-  unlockedCopy: '✓ Copy / Right-Click Unlocked',
+  unlockedCopy: 'Copy / Right-Click Unlocked',
 };
 
 const ID: typeof EN = {
@@ -119,7 +119,7 @@ const ID: typeof EN = {
   newSnippet: 'Snippet Baru',
   hardReset: 'Reset Total Origin',
   unlockCopy: 'Buka Blokir Copy & Klik Kanan',
-  unlockedCopy: '✓ Copy & Klik Kanan Terbuka',
+  unlockedCopy: 'Copy & Klik Kanan Terbuka',
 };
 
 export type I18nDict = typeof EN;

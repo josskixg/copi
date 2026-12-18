@@ -265,7 +265,7 @@ export class WebAdapter implements CopiAdapter {
     const entries: StorageEntry[] = [];
     for (let i = 0; i < store.length; i++) {
       const key = store.key(i);
-      if (!key || key.startsWith('__copi_')) continue;
+      if (!key || key.startsWith('__copi_') || key === 'copi_theme') continue;
       const value = store.getItem(key) ?? '';
       entries.push({ key, value, size: key.length + value.length });
     }
@@ -295,7 +295,7 @@ export class WebAdapter implements CopiAdapter {
       const keysToRemove: string[] = [];
       for (let i = 0; i < store.length; i++) {
         const k = store.key(i);
-        if (k && !k.startsWith('__copi_')) keysToRemove.push(k);
+        if (k && !k.startsWith('__copi_') && k !== 'copi_theme') keysToRemove.push(k);
       }
       for (const k of keysToRemove) {
         store.removeItem(k);

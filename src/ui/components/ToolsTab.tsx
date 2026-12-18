@@ -6,30 +6,15 @@ import { scanForTokens } from '../../core/decoders';
 import { getLastPickedElement, startElementPicker, stopElementPicker } from '../../core/elements';
 import type { I18nDict } from '../../core/i18n';
 import {
-  buildDiagnosticReport,
-  buildSettingsBackup,
-  DEFAULT_SNIPPETS,
-  downloadTextFile,
-  formatBytes,
-  gatherEnvironmentInfo,
-  isPageUnlocked,
-  parseSettingsBackup,
-  runSnippetCode,
-  togglePageUnlocker,
-  unregisterAllServiceWorkers,
+  buildDiagnosticReport, buildSettingsBackup, downloadTextFile, formatBytes,
+  gatherEnvironmentInfo, isPageUnlocked, parseSettingsBackup, togglePageUnlocker, unregisterAllServiceWorkers,
 } from '../../core/page-utils';
 import type {
-  ConsoleEntry,
-  CookieItem,
-  FreezeRule,
-  MockRule,
-  NetworkEntry,
-  EnvironmentInfo,
-  PickedElementInfo,
-  SnippetItem,
-  StorageEntry,
+  ConsoleEntry, CookieItem, EnvironmentInfo, FreezeRule, MockRule,
+  NetworkEntry, PickedElementInfo, SnippetItem, StorageEntry,
 } from '../../types';
-import { CopyIcon, PlusIcon, RefreshIcon, TrashIcon } from '../icons';
+import { CheckIcon, CopyIcon, PlusIcon, RefreshIcon, TrashIcon } from '../icons';
+import { type SnippetDraft, SnippetsPane } from './SnippetsPane';
 
 interface ToolsTabProps {
   adapter: CopiAdapter;
@@ -44,8 +29,10 @@ interface ToolsTabProps {
   consoleEntries?: ConsoleEntry[];
   freezeRules?: FreezeRule[];
   mockRules?: MockRule[];
+  autoAttachDomains?: string[];
   maskSecrets?: boolean;
   onSaveSnippets: (snippets: SnippetItem[]) => Promise<void>;
+  onToggleAutoAttachDomain?: (domain: string) => Promise<void>;
   onRestoreBackup?: (raw: string) => Promise<void>;
   onHardResetOrigin: () => Promise<void>;
   onHidePanelForPicker: (hide: boolean) => void;
@@ -56,52 +43,23 @@ interface ToolsTabProps {
 type ToolSubTab = 'elements' | 'snippets' | 'info';
 
 export function ToolsTab({
-  adapter,
-  dict,
-  canHookPage,
-  currentDomain,
-  snippets,
-  cookies = [],
-  localEntries = [],
-  sessionEntries = [],
-  networkEntries = [],
-  consoleEntries = [],
-  freezeRules = [],
-  mockRules = [],
-  maskSecrets = false,
-  onSaveSnippets,
-  onRestoreBackup,
-  onHardResetOrigin,
-  onHidePanelForPicker,
-  onNotify,
-  onCopy,
+  adapter, dict, canHookPage, currentDomain, snippets,
+  cookies = [], localEntries = [], sessionEntries = [], networkEntries = [], consoleEntries = [],
+  freezeRules = [], mockRules = [], autoAttachDomains = [], maskSecrets = false,
+  onSaveSnippets, onToggleAutoAttachDomain, onRestoreBackup, onHardResetOrigin,
+  onHidePanelForPicker, onNotify, onCopy,
 }: ToolsTabProps): JSX.Element {
   const [subTab, setSubTab] = useState<ToolSubTab>('elements');
   const settingsFileRef = useRef<HTMLInputElement | null>(null);
-
-  // Element picker state
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<PickedElementInfo | null>(null);
-
-  // Snippets state
-  const [editingSnippet, setEditingSnippet] = useState<{
-    id?: string;
-    name: string;
-    code: string;
-    autoRunDomain: string;
-  } | null>(null);
-
-  // Info state
+  const [editingSnippet, setEditingSnippet] = useState<SnippetDraft | null>(null);
   const [envInfo, setEnvInfo] = useState<EnvironmentInfo | null>(null);
   const [unlocked, setUnlocked] = useState<boolean>(() => isPageUnlocked());
 
   useEffect(() => {
-    if (subTab === 'info') {
-      gatherEnvironmentInfo().then(setEnvInfo).catch(() => {});
-    }
-    return () => {
-      if (picking) stopElementPicker();
-    };
+    if (subTab === 'info') gatherEnvironmentInfo().then(setEnvInfo).catch(() => {});
+    return () => { if (picking) stopElementPicker(); };
   }, [subTab]);
 
   const handleStartPicker = () => {
@@ -132,46 +90,17 @@ export function ToolsTab({
     }
   };
 
-  const handleSaveSnippet = async () => {
-    if (!editingSnippet || !editingSnippet.name.trim() || !editingSnippet.code.trim()) {
-      onNotify('Snippet name and code are required.');
-      return;
-    }
-    const cleanDomain = editingSnippet.autoRunDomain.trim().toLowerCase();
-    let next: SnippetItem[];
-    if (editingSnippet.id) {
-      next = snippets.map((s) =>
-        s.id === editingSnippet.id
-          ? { ...s, name: editingSnippet.name.trim(), code: editingSnippet.code, autoRunDomain: cleanDomain || undefined }
-          : s,
-      );
-    } else {
-      next = [
-        {
-          id: `snip-${Date.now().toString(36)}`,
-          name: editingSnippet.name.trim(),
-          code: editingSnippet.code,
-          autoRunDomain: cleanDomain || undefined,
-          createdAt: Date.now(),
-        },
-        ...snippets,
-      ];
-    }
-    await onSaveSnippets(next);
-    setEditingSnippet(null);
-    onNotify('Snippet saved.');
-  };
-
-  const handleRunSnippet = (s: SnippetItem) => {
-    const res = runSnippetCode(s.code);
-    onNotify(res.ok ? `Ran "${s.name}": ${res.result}` : `Error: ${res.result}`);
-  };
-
-  const handleToggleAutoRun = async (s: SnippetItem) => {
-    const nextDomain = s.autoRunDomain ? undefined : currentDomain;
-    const next = snippets.map((item) => (item.id === s.id ? { ...item, autoRunDomain: nextDomain } : item));
-    await onSaveSnippets(next);
-    onNotify(nextDomain ? `Auto-run enabled on ${nextDomain}.` : 'Auto-run disabled.');
+  const handleDownloadReport = async (ext: 'md' | 'json') => {
+    const env = envInfo ?? (await gatherEnvironmentInfo().catch(() => null));
+    const rep = buildDiagnosticReport({
+      domain: currentDomain, env, audit: auditCookies(cookies),
+      tokens: scanForTokens({ cookies, localStorage: localEntries, sessionStorage: sessionEntries, network: networkEntries }),
+      consoleEntries, networkEntries, maskSecrets,
+    });
+    const content = ext === 'md' ? rep.markdown : rep.json;
+    const mime = ext === 'md' ? 'text/markdown;charset=utf-8' : 'application/json';
+    downloadTextFile(`copi-report-${currentDomain || 'page'}.${ext}`, content, mime);
+    onNotify(`Downloaded report (.${ext})${maskSecrets ? ' with secrets masked' : ''}.`);
   };
 
   return (
@@ -196,21 +125,14 @@ export function ToolsTab({
         )}
         {subTab === 'snippets' && (
           <button
-            type="button"
-            class="copi-btn primary sm"
-            style={{ marginLeft: 'auto' }}
+            type="button" class="copi-btn primary sm" style={{ marginLeft: 'auto' }}
             onClick={() => setEditingSnippet({ name: '', code: '', autoRunDomain: '' })}
           >
             <PlusIcon /> {dict.newSnippet}
           </button>
         )}
         {subTab === 'info' && (
-          <button
-            type="button"
-            class="copi-btn sm"
-            style={{ marginLeft: 'auto' }}
-            onClick={() => gatherEnvironmentInfo().then(setEnvInfo)}
-          >
+          <button type="button" class="copi-btn sm" style={{ marginLeft: 'auto' }} onClick={() => gatherEnvironmentInfo().then(setEnvInfo)}>
             <RefreshIcon /> Refresh
           </button>
         )}
@@ -285,111 +207,15 @@ export function ToolsTab({
         )}
 
         {subTab === 'snippets' && (
-          <div>
-            {editingSnippet && (
-              <div class="copi-card">
-                <div class="copi-card-title">
-                  <span>{editingSnippet.id ? 'Edit Snippet' : 'New Quick Snippet'}</span>
-                  <button type="button" class="copi-btn sm" onClick={() => setEditingSnippet(null)}>Cancel</button>
-                </div>
-                <div class="copi-form-grid">
-                  <label class="copi-field">
-                    <span class="copi-label">Name</span>
-                    <input
-                      class="copi-input"
-                      value={editingSnippet.name}
-                      onInput={(e) => setEditingSnippet({ ...editingSnippet, name: (e.target as HTMLInputElement).value })}
-                      placeholder="Dump Auth Token"
-                    />
-                  </label>
-                  <label class="copi-field">
-                    <span class="copi-label">Auto-run Domain (optional)</span>
-                    <input
-                      class="copi-input"
-                      value={editingSnippet.autoRunDomain}
-                      onInput={(e) => setEditingSnippet({ ...editingSnippet, autoRunDomain: (e.target as HTMLInputElement).value })}
-                      placeholder={currentDomain}
-                    />
-                  </label>
-                  <label class="copi-field full">
-                    <span class="copi-label">JavaScript</span>
-                    <textarea
-                      class="copi-textarea"
-                      style={{ minHeight: '110px' }}
-                      value={editingSnippet.code}
-                      onInput={(e) => setEditingSnippet({ ...editingSnippet, code: (e.target as HTMLTextAreaElement).value })}
-                    />
-                  </label>
-                </div>
-                <div style={{ marginTop: '10px' }}>
-                  <button type="button" class="copi-btn primary" onClick={handleSaveSnippet}>Save Snippet</button>
-                </div>
-              </div>
-            )}
-
-            {snippets.length === 0 && !editingSnippet && (
-              <div class="copi-empty" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
-                <span>No snippets saved.</span>
-                <button
-                  type="button"
-                  class="copi-btn sm"
-                  onClick={async () => {
-                    await onSaveSnippets(DEFAULT_SNIPPETS);
-                    onNotify(`Restored ${DEFAULT_SNIPPETS.length} default snippets.`);
-                  }}
-                >
-                  Restore Default Snippets
-                </button>
-              </div>
-            )}
-
-            {snippets.map((s) => (
-              <div key={s.id} class="copi-card">
-                <div class="copi-card-title">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <span style={{ color: 'var(--md-on-surface)', fontWeight: 600 }}>{s.name}</span>
-                    {s.autoRunDomain && <span class="copi-badge green">Auto: {s.autoRunDomain}</span>}
-                  </div>
-                  <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
-                    {canHookPage && (
-                      <button type="button" class="copi-btn primary sm" onClick={() => handleRunSnippet(s)}>
-                        Run
-                      </button>
-                    )}
-                    <button type="button" class={`copi-btn sm ${s.autoRunDomain ? 'primary' : ''}`} onClick={() => handleToggleAutoRun(s)}>
-                      {s.autoRunDomain ? 'Disable Auto' : 'Auto on Site'}
-                    </button>
-                    <button
-                      type="button"
-                      class="copi-btn sm"
-                      onClick={() =>
-                        setEditingSnippet({
-                          id: s.id,
-                          name: s.name,
-                          code: s.code,
-                          autoRunDomain: s.autoRunDomain ?? '',
-                        })
-                      }
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      class="copi-btn danger sm"
-                      aria-label="Delete snippet"
-                      onClick={async () => {
-                        await onSaveSnippets(snippets.filter((x) => x.id !== s.id));
-                        onNotify('Snippet deleted.');
-                      }}
-                    >
-                      <TrashIcon />
-                    </button>
-                  </div>
-                </div>
-                <pre class="copi-pre" style={{ maxHeight: '90px' }}>{s.code}</pre>
-              </div>
-            ))}
-          </div>
+          <SnippetsPane
+            snippets={snippets}
+            canHookPage={canHookPage}
+            currentDomain={currentDomain}
+            editingSnippet={editingSnippet}
+            onEditSnippetChange={setEditingSnippet}
+            onSaveSnippets={onSaveSnippets}
+            onNotify={onNotify}
+          />
         )}
 
         {subTab === 'info' && (
@@ -399,20 +225,27 @@ export function ToolsTab({
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                 {canHookPage && (
                   <button
-                    type="button"
-                    class={`copi-btn ${unlocked ? 'primary' : ''}`}
+                    type="button" class={`copi-btn ${unlocked ? 'primary' : ''}`}
                     onClick={() => {
                       const next = togglePageUnlocker();
                       setUnlocked(next);
                       onNotify(next ? 'Text selection, copy & right-click unlocked.' : 'Page unlocker disabled.');
                     }}
                   >
-                    {unlocked ? dict.unlockedCopy : dict.unlockCopy}
+                    {unlocked && <CheckIcon />} {unlocked ? dict.unlockedCopy : dict.unlockCopy}
                   </button>
                 )}
+                {adapter.capabilities.runtime === 'extension' && onToggleAutoAttachDomain && currentDomain && currentDomain !== '*' && (() => {
+                  const clean = currentDomain.replace(/^\./, '').toLowerCase();
+                  const isAuto = autoAttachDomains.some((d) => d.toLowerCase() === clean);
+                  return (
+                    <button type="button" class={`copi-btn ${isAuto ? 'primary' : ''}`} onClick={() => onToggleAutoAttachDomain(currentDomain)}>
+                      {isAuto && <CheckIcon />} Auto-Open Overlay on {clean}
+                    </button>
+                  );
+                })()}
                 <button
-                  type="button"
-                  class="copi-btn danger"
+                  type="button" class="copi-btn danger"
                   onClick={async () => {
                     if (!confirm(`Hard reset ALL data for ${currentDomain}? (Cookies, localStorage, sessionStorage, IndexedDB, Cache API, Service Workers)`)) return;
                     await onHardResetOrigin();
@@ -430,53 +263,17 @@ export function ToolsTab({
             <div class="copi-card">
               <div class="copi-card-title"><span>Diagnostic Report &amp; Settings Backup</span></div>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  class="copi-btn primary sm"
-                  onClick={async () => {
-                    const env = envInfo ?? (await gatherEnvironmentInfo().catch(() => null));
-                    const rep = buildDiagnosticReport({
-                      domain: currentDomain,
-                      env,
-                      audit: auditCookies(cookies),
-                      tokens: scanForTokens({ cookies, localStorage: localEntries, sessionStorage: sessionEntries, network: networkEntries }),
-                      consoleEntries,
-                      networkEntries,
-                      maskSecrets,
-                    });
-                    downloadTextFile(`copi-report-${currentDomain || 'page'}.md`, rep.markdown, 'text/markdown;charset=utf-8');
-                    onNotify(`Downloaded report (.md)${maskSecrets ? ' with secrets masked' : ''}.`);
-                  }}
-                >
+                <button type="button" class="copi-btn primary sm" onClick={() => handleDownloadReport('md')}>
                   Report (.md)
                 </button>
-                <button
-                  type="button"
-                  class="copi-btn sm"
-                  onClick={async () => {
-                    const env = envInfo ?? (await gatherEnvironmentInfo().catch(() => null));
-                    const rep = buildDiagnosticReport({
-                      domain: currentDomain,
-                      env,
-                      audit: auditCookies(cookies),
-                      tokens: scanForTokens({ cookies, localStorage: localEntries, sessionStorage: sessionEntries, network: networkEntries }),
-                      consoleEntries,
-                      networkEntries,
-                      maskSecrets,
-                    });
-                    downloadTextFile(`copi-report-${currentDomain || 'page'}.json`, rep.json, 'application/json');
-                    onNotify(`Downloaded report (.json)${maskSecrets ? ' with secrets masked' : ''}.`);
-                  }}
-                >
+                <button type="button" class="copi-btn sm" onClick={() => handleDownloadReport('json')}>
                   Report (.json)
                 </button>
                 <button
-                  type="button"
-                  class="copi-btn sm"
+                  type="button" class="copi-btn sm"
                   onClick={async () => {
                     const settings = await adapter.getSettings();
-                    const json = buildSettingsBackup({ settings, freezeRules, mockRules, snippets });
-                    downloadTextFile(`copi-settings-backup.json`, json, 'application/json');
+                    downloadTextFile('copi-settings-backup.json', buildSettingsBackup({ settings, freezeRules, mockRules, snippets }), 'application/json');
                     onNotify('Exported settings, freeze rules, mocks & snippets.');
                   }}
                 >
@@ -485,10 +282,7 @@ export function ToolsTab({
                 {onRestoreBackup && (
                   <>
                     <input
-                      ref={settingsFileRef}
-                      type="file"
-                      accept=".json"
-                      style={{ display: 'none' }}
+                      ref={settingsFileRef} type="file" accept=".json" style={{ display: 'none' }}
                       onChange={async (e) => {
                         const input = e.target as HTMLInputElement;
                         const file = input.files?.[0];
@@ -528,9 +322,7 @@ export function ToolsTab({
                     <span class="copi-kv-key">Online / Cookies</span>
                     <span class="copi-kv-val">{envInfo.online ? 'Online' : 'Offline'} · {envInfo.cookieEnabled ? 'Enabled' : 'Disabled'}</span>
                     <span class="copi-kv-key">Storage Estimate</span>
-                    <span class="copi-kv-val">
-                      {formatBytes(envInfo.storageUsageBytes)} / {formatBytes(envInfo.storageQuotaBytes)}
-                    </span>
+                    <span class="copi-kv-val">{formatBytes(envInfo.storageUsageBytes)} / {formatBytes(envInfo.storageQuotaBytes)}</span>
                     <span class="copi-kv-key">Language / Platform</span>
                     <span class="copi-kv-val">{envInfo.language} · {envInfo.platform}</span>
                     <span class="copi-kv-key">Referrer</span>
@@ -545,8 +337,7 @@ export function ToolsTab({
                     <span>Service Workers ({envInfo.serviceWorkers.length})</span>
                     {envInfo.serviceWorkers.length > 0 && (
                       <button
-                        type="button"
-                        class="copi-btn danger sm"
+                        type="button" class="copi-btn danger sm"
                         onClick={async () => {
                           const n = await unregisterAllServiceWorkers();
                           onNotify(`Unregistered ${n} Service Worker(s).`);

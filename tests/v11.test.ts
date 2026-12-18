@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { buildHarLog } from '../src/core/network';
 import { buildDiagnosticReport, buildSettingsBackup, parseSettingsBackup } from '../src/core/page-utils';
+import { HAR_SPEC_VERSION } from '../src/version';
 
-describe('v1.1.0 helpers', () => {
+describe('HAR, diagnostic report & settings backup helpers', () => {
   test('buildHarLog outputs valid HAR 1.2 JSON with query params and postData', () => {
     const harRaw = buildHarLog(
       [
@@ -24,7 +25,7 @@ describe('v1.1.0 helpers', () => {
       'https://example.com/',
     );
     const har = JSON.parse(harRaw);
-    expect(har.log.version).toBe('1.2');
+    expect(har.log.version).toBe(HAR_SPEC_VERSION);
     expect(har.log.entries.length).toBe(1);
     expect(har.log.entries[0].request.queryString).toEqual([{ name: 'next', value: '/home' }]);
     expect(har.log.entries[0].request.postData.text).toBe('{"user":"demo"}');

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Copi — Cookie Pookie",
-  "version": "1.1.0",
+  "name": "Copi (Cookie Pookie)",
+  "version": "1.2.0",
   "description": "God-Mode Cookie, Storage, IndexedDB, Live Watcher, JWT Decoder & Session Vault for Desktop and Mobile.",
   "permissions": [
     "cookies",
@@ -20,7 +20,7 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "Copi — Cookie Pookie",
+    "default_title": "Copi (Cookie Pookie)",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon16.png",
@@ -38,5 +38,13 @@
       "js": ["content.js"],
       "run_at": "document_idle"
     }
-  ]
+  ],
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+C"
+      },
+      "description": "Open Copi (Cookie Pookie)"
+    }
+  }
 }

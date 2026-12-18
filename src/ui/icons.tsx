@@ -166,3 +166,36 @@ export function EyeIcon({ off = false, size = 15 }: IconProps & { off?: boolean 
     </svg>
   );
 }
+
+export function StarIcon({ size = 14, filled = false }: IconProps & { filled?: boolean }): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <polygon points="12 2.5 14.9 8.4 21.4 9.3 16.7 13.9 17.8 20.4 12 17.3 6.2 20.4 7.3 13.9 2.6 9.3 9.1 8.4 12 2.5" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+export function LinkIcon({ size = 15 }: IconProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" vectorEffect="non-scaling-stroke" />
+      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+export function CheckIcon({ size = 14 }: IconProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <polyline points="20 6 9 17 4 12" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+export function DotIcon({ size = 8 }: IconProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+      <circle cx="6" cy="6" r="4.5" />
+    </svg>
+  );
+}

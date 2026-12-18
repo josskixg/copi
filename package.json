@@ -1,11 +1,12 @@
 {
   "name": "copi-cookie-pookie",
-  "version": "1.1.0",
-  "description": "Copi (Cookie Pookie) — Universal Cookie, Storage, Session Vault & Lightweight DevTools for Browser Extension (MV3), Userscript (Via/Tampermonkey), Standalone JS, and Bookmarklet.",
+  "version": "1.2.0",
+  "description": "Copi (Cookie Pookie): Universal Cookie, Storage, Session Vault & Lightweight DevTools for Browser Extension (MV3), Userscript (Via/Tampermonkey), Standalone JS, and Bookmarklet.",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "bun run scripts/build.ts",
+    "build:social": "bun run scripts/build-social.ts",
     "package": "bun run scripts/package-release.ts",
     "dev": "bun run scripts/dev.ts",
     "typecheck": "bunx tsc --noEmit",

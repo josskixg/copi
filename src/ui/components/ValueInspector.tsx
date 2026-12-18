@@ -86,7 +86,7 @@ export function ValueInspector({ value, maskSecrets = false, onCopy }: ValueInsp
       </div>
 
       {maskSecrets ? (
-        <pre class="copi-pre">{value ? `${maskSecretValue(value)}  (Masked — click Copy for original)` : '(empty)'}</pre>
+        <pre class="copi-pre">{value ? `${maskSecretValue(value)}  (Masked, click Copy for original)` : '(empty)'}</pre>
       ) : activeTab === 'jwt' && decoded.jwt ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <div class="copi-row-badges" style={{ alignItems: 'center' }}>
@@ -140,7 +140,7 @@ export function ValueInspector({ value, maskSecrets = false, onCopy }: ValueInsp
           {jwtDraft ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               <div class="copi-badge amber" style={{ alignSelf: 'flex-start' }}>
-                Unsigned / signature unverified — for local testing only
+                Unsigned / signature unverified (for local testing only)
               </div>
               <label class="copi-field">
                 <span class="copi-label">Header JSON</span>

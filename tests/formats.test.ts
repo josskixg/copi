@@ -10,6 +10,7 @@ import {
   exportPuppeteerSnippet,
   exportPythonRequestsSnippet,
   exportSessionBundle,
+  exportSetCookieHeaders,
   parseCurlCommand,
   parseImportText,
 } from '../src/core/formats';
@@ -138,5 +139,40 @@ describe('export and import formats', () => {
     ];
     expect(matchMockRule(rules, 'POST', 'https://x.test/api/ping')?.id).toBe('m1');
     expect(matchMockRule(rules, 'GET', 'https://x.test/api/ping')).toBeNull();
+  });
+
+  test('roundtrips Set-Cookie response headers and avoids fake attribute cookies', () => {
+    const headers = exportSetCookieHeaders(SAMPLE_COOKIES);
+    expect(headers).toContain('Set-Cookie: sid=abc123;');
+    expect(headers).toContain('HttpOnly');
+    expect(headers).toContain('SameSite=Lax');
+
+    const parsed = parseImportText(headers, 'example.com');
+    expect(parsed.kind).toBe('set-cookie');
+    expect(parsed.cookies).toHaveLength(2);
+    expect(parsed.cookies[0].name).toBe('sid');
+    expect(parsed.cookies[0].value).toBe('abc123');
+    expect(parsed.cookies[0].domain).toBe('.example.com');
+    expect(parsed.cookies[0].path).toBe('/');
+    expect(parsed.cookies[0].secure).toBe(true);
+    expect(parsed.cookies[0].httpOnly).toBe(true);
+    expect(parsed.cookies[0].sameSite).toBe('lax');
+    expect(parsed.cookies[0].expirationDate).toBe(1_900_000_000);
+    expect(parsed.cookies[1].name).toBe('theme');
+    expect(parsed.cookies[1].path).toBe('/app');
+    expect(parsed.cookies[1].sameSite).toBe('strict');
+
+    // Mixed HTTP response dump + raw Set-Cookie line without prefix (Bug #3 regression)
+    const rawLine = 'sid=raw_val; Path=/dashboard; Domain=app.example.com; Max-Age=3600; HttpOnly; Secure; SameSite=None';
+    const parsedRaw = parseImportText(rawLine, 'example.com');
+    expect(parsedRaw.kind).toBe('set-cookie');
+    expect(parsedRaw.cookies).toHaveLength(1);
+    expect(parsedRaw.cookies[0].name).toBe('sid');
+    expect(parsedRaw.cookies[0].value).toBe('raw_val');
+    expect(parsedRaw.cookies[0].path).toBe('/dashboard');
+    expect(parsedRaw.cookies[0].domain).toBe('app.example.com');
+    expect(parsedRaw.cookies[0].httpOnly).toBe(true);
+    expect(parsedRaw.cookies[0].secure).toBe(true);
+    expect(parsedRaw.cookies[0].sameSite).toBe('no_restriction');
   });
 });

@@ -3,11 +3,9 @@ import type { CopiAdapter } from '../adapters/types';
 import { sharedConsoleHook } from '../core/console-hook';
 import { sharedNetworkHook } from '../core/network';
 import { sharedWatcher } from '../core/watcher';
+import { COPI_VERSION } from '../version';
 import { App } from './App';
 import { COPI_STYLES } from './styles';
-
-declare const __COPI_VERSION__: string | undefined;
-const COPI_VERSION = typeof __COPI_VERSION__ === 'string' ? __COPI_VERSION__ : '1.0.0';
 
 const HOST_ELEMENT_ID = 'copi-cookie-pookie-host';
 

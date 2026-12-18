@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
-  <title id="title">Copi (Cookie Pookie) logo — color symbol</title>
+  <title id="title">Copi (Cookie Pookie) logo - color symbol</title>
   <g id="symbol">
     <!-- Baked golden crust rim (exact 52° tangency: R=106, r=44, capR=31) -->
     <path fill="#D97E34" d="M 193.26 44.47 A 106 106 0 1 0 193.26 211.53 A 31 31 0 0 0 155.09 162.67 A 44 44 0 1 1 155.09 93.33 A 31 31 0 0 0 193.26 44.47 Z" />

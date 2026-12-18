@@ -135,7 +135,7 @@ export function auditCookies(cookies: CookieItem[], nowMs = Date.now()): CookieA
           cookieName: c.name,
           domain: c.domain,
           title: `JWT "${c.name}" uses alg: "none"`,
-          detail: 'Unsigned JWT token — critical security flaw if accepted by server.',
+          detail: 'Unsigned JWT token: critical security flaw if accepted by server.',
         });
       }
       if (jwt.isExpired) {

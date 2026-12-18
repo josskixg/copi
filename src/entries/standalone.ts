@@ -3,18 +3,20 @@ import { sharedConsoleHook } from '../core/console-hook';
 import { sharedNetworkHook } from '../core/network';
 import { sharedWatcher } from '../core/watcher';
 import { type CopiController, mountCopi } from '../ui/mount';
-
-declare const __COPI_VERSION__: string | undefined;
-const COPI_VERSION = typeof __COPI_VERSION__ === 'string' ? __COPI_VERSION__ : '1.0.0';
+import { COPI_VERSION } from '../version';
 
 interface CopiGlobalApi {
-  version: string;
-  controller: CopiController;
+  version?: string;
+  controller?: CopiController;
   toggle: () => void;
-  destroy: () => void;
-  watcher: typeof sharedWatcher;
-  network: typeof sharedNetworkHook;
-  console: typeof sharedConsoleHook;
+  destroy?: () => void;
+  watcher?: typeof sharedWatcher;
+  network?: typeof sharedNetworkHook;
+  console?: typeof sharedConsoleHook;
+  copyCookies?: () => string;
+  copyLocal?: () => string;
+  copySession?: () => string;
+  exportBundle?: () => string;
 }
 
 declare global {
@@ -26,7 +28,7 @@ declare global {
 (function bootStandalone() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
-  if (window.__COPI__) {
+  if (window.__COPI__ && typeof window.__COPI__.toggle === 'function') {
     window.__COPI__.toggle();
     return;
   }
@@ -41,6 +43,7 @@ declare global {
     });
 
     window.__COPI__ = {
+      ...window.__COPI__,
       version: COPI_VERSION,
       controller,
       toggle: () => controller.toggle(),

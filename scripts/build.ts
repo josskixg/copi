@@ -1,12 +1,22 @@
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { COPI_VERSION } from '../src/version';
+import { buildSocialPreviewPng } from './build-social';
 import { buildPagesHtml } from './pages-template';
 
 const ROOT = process.cwd();
 const DIST = join(ROOT, 'dist');
-const PKG = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string };
-const VERSION = PKG.version;
+const VERSION = COPI_VERSION;
+
+function syncJsonVersion(relPath: string): void {
+  const fullPath = join(ROOT, relPath);
+  const parsed = JSON.parse(readFileSync(fullPath, 'utf8')) as { version?: string };
+  if (parsed.version !== VERSION) {
+    parsed.version = VERSION;
+    writeFileSync(fullPath, JSON.stringify(parsed, null, 2) + '\n', 'utf8');
+  }
+}
 
 const REPO_URL = 'https://github.com/josskixg/copi';
 const PAGES_BASE_URL = 'https://josskixg.github.io/copi';
@@ -14,7 +24,7 @@ const USERSCRIPT_DOWNLOAD_URL = `${REPO_URL}/releases/latest/download/copi.user.
 const DEFAULT_STANDALONE_URL = `${PAGES_BASE_URL}/copi.min.js`;
 
 const USERSCRIPT_HEADER = `// ==UserScript==
-// @name         Copi — Cookie Pookie
+// @name         Copi (Cookie Pookie)
 // @namespace    ${REPO_URL}
 // @version      ${VERSION}
 // @description  OP Cookie, Storage, IndexedDB, Live Watcher, JWT Decoder & Session Vault (Tampermonkey / Violentmonkey)
@@ -33,7 +43,7 @@ const USERSCRIPT_HEADER = `// ==UserScript==
 `;
 
 const VIA_USERSCRIPT_HEADER = `// ==UserScript==
-// @name         Copi — Cookie Pookie (Via)
+// @name         Copi (Cookie Pookie) (Via)
 // @namespace    https://viayoo.com/copi
 // @version      ${VERSION}
 // @description  Cookie, Storage, IndexedDB, Live Watcher, JWT Decoder & Session Vault for Via Browser
@@ -48,9 +58,9 @@ const VIA_USERSCRIPT_HEADER = `// ==UserScript==
 
 const VIA_LOADER_USERSCRIPT = `${VIA_USERSCRIPT_HEADER}(function() {
   'use strict';
-  if (window.__COPI__) return;
+  if (window.__COPI__ && typeof window.__COPI__.toggle === 'function') return;
   var s = document.createElement('script');
-  s.src = '${DEFAULT_STANDALONE_URL}?v=${VERSION}';
+  s.src = '${DEFAULT_STANDALONE_URL}?v=${VERSION}&t=' + Math.floor(Date.now() / 300000);
   (document.head || document.documentElement).appendChild(s);
 })();
 `;
@@ -70,7 +80,6 @@ async function bundleFile(entry: string, outDir: string, outFileName: string, fo
     sourcemap: 'none',
     define: {
       'process.env.NODE_ENV': '"production"',
-      __COPI_VERSION__: JSON.stringify(VERSION),
     },
   });
 
@@ -94,6 +103,10 @@ function buildBookmarkletPage(standaloneJs: string): string {
 
 export async function runBuild() {
   const t0 = performance.now();
+  syncJsonVersion('package.json');
+  syncJsonVersion('extension/manifest.chrome.json');
+  syncJsonVersion('extension/manifest.firefox.json');
+  buildSocialPreviewPng({ silentIfNoBrowser: true });
   rmSync(DIST, { recursive: true, force: true });
 
   const standaloneDir = join(DIST, 'standalone');
@@ -129,7 +142,7 @@ export async function runBuild() {
   writeFileSync(join(userscriptDir, 'copi.via-loader.user.js'), VIA_LOADER_USERSCRIPT, 'utf8');
 
   // 3. Bookmarklet & GitHub Pages artifacts (with favicons copied alongside)
-  const defaultLoader = `javascript:(()=>{if(window.__COPI__){window.__COPI__.toggle();return;}const s=document.createElement('script');s.src='${DEFAULT_STANDALONE_URL}?t='+Date.now();document.head.appendChild(s);})();`;
+  const defaultLoader = `javascript:(()=>{if(window.__COPI__&&typeof window.__COPI__.toggle==='function'){window.__COPI__.toggle();return;}const s=document.createElement('script');s.src='${DEFAULT_STANDALONE_URL}?t='+Date.now();document.head.appendChild(s);})();`;
   writeFileSync(join(bookmarkletDir, 'loader.txt'), defaultLoader, 'utf8');
   writeFileSync(join(bookmarkletDir, 'inline.txt'), `javascript:${encodeURIComponent(standaloneCode)}`, 'utf8');
   writeFileSync(join(bookmarkletDir, 'bookmarklet.html'), buildBookmarkletPage(standaloneCode), 'utf8');
@@ -148,6 +161,10 @@ export async function runBuild() {
   ]) {
     cpSync(join(webIconsDir, iconFile), join(bookmarkletDir, iconFile));
   }
+  const socialPng = join(ROOT, 'brand/social/copi-social-preview.png');
+  const socialSvg = join(ROOT, 'brand/social/copi-social-preview.svg');
+  if (existsSync(socialPng)) cpSync(socialPng, join(bookmarkletDir, 'social-preview.png'));
+  if (existsSync(socialSvg)) cpSync(socialSvg, join(bookmarkletDir, 'social-preview.svg'));
 
   // 4. Extension bundles (shared JS compiled once, copied to chrome & firefox dirs)
   await bundleFile(join(ROOT, 'src/entries/ext-background.ts'), chromeDir, 'background.js', 'esm');

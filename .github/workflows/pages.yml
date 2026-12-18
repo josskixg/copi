@@ -52,6 +52,8 @@ jobs:
           cp brand/logo/web-icons/icon-512.png _site/icon-512.png
           cp brand/logo/web-icons/maskable-512.png _site/maskable-512.png
           cp brand/logo/web-icons/site.webmanifest _site/site.webmanifest
+          cp brand/social/copi-social-preview.png _site/social-preview.png
+          cp brand/social/copi-social-preview.svg _site/social-preview.svg
 
       - uses: actions/configure-pages@v5
         with:

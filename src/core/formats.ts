@@ -1,9 +1,11 @@
 import type { CookieItem, CookieMutationInput, CopiSessionBundle, SameSiteMode } from '../types';
+import { COPI_SCHEMA_VERSION } from '../version';
 
 export type ExportFormat =
   | 'json'
   | 'netscape'
   | 'header'
+  | 'set-cookie'
   | 'curl'
   | 'python'
   | 'playwright'
@@ -62,28 +64,26 @@ export function exportCookieHeader(cookies: CookieItem[]): string {
   return cookies.map((c) => `${c.name}=${c.value}`).join('; ');
 }
 
-function escapeSingleQuotedShell(str: string): string {
-  return str.replace(/'/g, `'\\''`);
-}
-
-export function exportCurlSnippet(cookies: CookieItem[], url: string): string {
-  const header = exportCookieHeader(cookies);
-  return `curl -i '${escapeSingleQuotedShell(url)}' \\\n  -H 'Cookie: ${escapeSingleQuotedShell(header)}'`;
-}
-
-export function exportPythonRequestsSnippet(cookies: CookieItem[], url: string): string {
-  const pairs = cookies.map((c) => `    ${JSON.stringify(c.name)}: ${JSON.stringify(c.value)},`).join('\n');
-  return [
-    'import requests',
-    '',
-    'cookies = {',
-    pairs,
-    '}',
-    '',
-    `response = requests.get(${JSON.stringify(url)}, cookies=cookies)`,
-    'print(response.status_code)',
-    'print(response.text[:500])',
-  ].join('\n');
+export function exportSetCookieHeaders(cookies: CookieItem[]): string {
+  return cookies
+    .map((c) => {
+      const parts = [`Set-Cookie: ${c.name}=${c.value}`];
+      if (c.domain && (!c.hostOnly || c.domain.startsWith('.'))) {
+        parts.push(`Domain=${c.domain}`);
+      }
+      parts.push(`Path=${c.path || '/'}`);
+      if (typeof c.expirationDate === 'number' && Number.isFinite(c.expirationDate)) {
+        parts.push(`Expires=${new Date(c.expirationDate * 1000).toUTCString()}`);
+      }
+      if (c.secure) parts.push('Secure');
+      if (c.httpOnly) parts.push('HttpOnly');
+      if (c.sameSite && c.sameSite !== 'unspecified') {
+        const ss = c.sameSite === 'no_restriction' ? 'None' : c.sameSite === 'strict' ? 'Strict' : 'Lax';
+        parts.push(`SameSite=${ss}`);
+      }
+      return parts.join('; ');
+    })
+    .join('\n');
 }
 
 export function exportSessionBundle(input: {
@@ -95,7 +95,7 @@ export function exportSessionBundle(input: {
 }): string {
   const bundle: CopiSessionBundle = {
     format: 'copi-session-bundle',
-    version: 1,
+    version: COPI_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
     origin: input.origin,
     domain: input.domain,
@@ -106,73 +106,14 @@ export function exportSessionBundle(input: {
   return JSON.stringify(bundle, null, 2);
 }
 
-function mapPlaywrightSameSite(mode?: SameSiteMode): 'Strict' | 'Lax' | 'None' {
-  if (mode === 'strict') return 'Strict';
-  if (mode === 'no_restriction') return 'None';
-  return 'Lax';
-}
-
-export function exportPlaywrightSnippet(cookies: CookieItem[]): string {
-  const mapped = cookies.map((c) => ({
-    name: c.name,
-    value: c.value,
-    domain: c.domain || 'localhost',
-    path: c.path || '/',
-    httpOnly: Boolean(c.httpOnly),
-    secure: Boolean(c.secure),
-    sameSite: mapPlaywrightSameSite(c.sameSite),
-    ...(c.expirationDate ? { expires: Math.floor(c.expirationDate) } : {}),
-  }));
-  return `// Playwright (Node.js / TS)\nawait context.addCookies(${JSON.stringify(mapped, null, 2)});`;
-}
-
-export function exportPuppeteerSnippet(cookies: CookieItem[], url: string): string {
-  const mapped = cookies.map((c) => ({
-    name: c.name,
-    value: c.value,
-    url,
-    domain: c.domain || 'localhost',
-    path: c.path || '/',
-    httpOnly: Boolean(c.httpOnly),
-    secure: Boolean(c.secure),
-    sameSite: mapPlaywrightSameSite(c.sameSite),
-    ...(c.expirationDate ? { expires: Math.floor(c.expirationDate) } : {}),
-  }));
-  return `// Puppeteer\nawait page.setCookie(...${JSON.stringify(mapped, null, 2)});`;
-}
-
-export function exportGoNetHttpSnippet(cookies: CookieItem[], url: string): string {
-  const lines = [
-    'package main',
-    '',
-    'import (',
-    '\t"fmt"',
-    '\t"net/http"',
-    ')',
-    '',
-    'func main() {',
-    `\treq, _ := http.NewRequest("GET", ${JSON.stringify(url)}, nil)`,
-  ];
-  for (const c of cookies) {
-    lines.push(`\treq.AddCookie(&http.Cookie{Name: ${JSON.stringify(c.name)}, Value: ${JSON.stringify(c.value)}})`);
-  }
-  lines.push('\tresp, err := http.DefaultClient.Do(req)');
-  lines.push('\tif err != nil { panic(err) }');
-  lines.push('\tdefer resp.Body.Close()');
-  lines.push('\tfmt.Println(resp.Status)');
-  lines.push('}');
-  return lines.join('\n');
-}
-
-export function exportPowerShellSnippet(cookies: CookieItem[], url: string): string {
-  const header = exportCookieHeader(cookies).replace(/"/g, '`"');
-  return [
-    '# PowerShell Invoke-WebRequest',
-    `$headers = @{ "Cookie" = "${header}" }`,
-    `$res = Invoke-WebRequest -Uri ${JSON.stringify(url)} -Headers $headers`,
-    '$res.StatusCode',
-  ].join('\n');
-}
+export {
+  exportCurlSnippet,
+  exportGoNetHttpSnippet,
+  exportPlaywrightSnippet,
+  exportPowerShellSnippet,
+  exportPuppeteerSnippet,
+  exportPythonRequestsSnippet,
+} from './code-snippets';
 
 export interface ParsedCurlRequest {
   method: string;
@@ -290,11 +231,63 @@ export function parseCurlCommand(raw: string, defaultDomain = ''): ParsedCurlReq
 }
 
 export interface ParsedImportData {
-  kind: 'copi-bundle' | 'json-cookies' | 'netscape' | 'cookie-header' | 'curl';
+  kind: 'copi-bundle' | 'json-cookies' | 'netscape' | 'set-cookie' | 'cookie-header' | 'curl';
   cookies: CookieMutationInput[];
   localStorage?: Record<string, string>;
   sessionStorage?: Record<string, string>;
   curlMeta?: ParsedCurlRequest;
+}
+
+const SET_COOKIE_ATTR_HINT = /;\s*(?:(?:path|domain|max-age|expires|samesite)\s*=|(?:httponly|secure|partitioned)(?:\s*;|\s*$))/i;
+
+export function parseSetCookieLine(rawLine: string, defaultDomain = ''): CookieMutationInput | null {
+  const cleaned = rawLine.trim().replace(/^set-cookie\s*:\s*/i, '');
+  if (!cleaned) return null;
+  const segments = cleaned.split(';').map((s) => s.trim()).filter(Boolean);
+  if (segments.length === 0) return null;
+
+  const firstEq = segments[0].indexOf('=');
+  if (firstEq <= 0) return null;
+  const name = segments[0].slice(0, firstEq).trim();
+  const value = segments[0].slice(firstEq + 1).trim();
+  if (!name) return null;
+
+  let domain: string | undefined = defaultDomain || undefined;
+  let path = '/';
+  let secure = false;
+  let httpOnly = false;
+  let sameSite: SameSiteMode = 'unspecified';
+  let maxAgeExp: number | undefined;
+  let dateExp: number | undefined;
+
+  for (const seg of segments.slice(1)) {
+    const eq = seg.indexOf('=');
+    const attrKey = (eq >= 0 ? seg.slice(0, eq) : seg).trim().toLowerCase();
+    const attrVal = eq >= 0 ? seg.slice(eq + 1).trim() : '';
+    if (attrKey === 'httponly') httpOnly = true;
+    else if (attrKey === 'secure') secure = true;
+    else if (attrKey === 'path' && attrVal) path = attrVal;
+    else if (attrKey === 'domain' && attrVal) domain = attrVal;
+    else if (attrKey === 'samesite') sameSite = normalizeSameSite(attrVal);
+    else if (attrKey === 'max-age') {
+      const sec = Number(attrVal);
+      if (Number.isFinite(sec)) maxAgeExp = Math.floor(Date.now() / 1000 + sec);
+    } else if (attrKey === 'expires') {
+      const ms = Date.parse(attrVal);
+      if (Number.isFinite(ms)) dateExp = Math.floor(ms / 1000);
+    }
+  }
+
+  return {
+    name,
+    value,
+    domain,
+    path,
+    secure,
+    httpOnly,
+    sameSite,
+    expirationDate: maxAgeExp ?? dateExp,
+  };
 }
 
 export function parseImportText(rawText: string, defaultDomain = ''): ParsedImportData {
@@ -394,6 +387,20 @@ export function parseImportText(rawText: string, defaultDomain = ''): ParsedImpo
   }
   if (netscapeCookies.length > 0) {
     return { kind: 'netscape', cookies: netscapeCookies };
+  }
+
+  // 2.5. Try Set-Cookie response headers (explicit "Set-Cookie:" lines or lines carrying cookie attributes)
+  const hasExplicitSetCookie = lines.some((l) => /^\s*set-cookie\s*:/i.test(l));
+  const setCookieCandidates = hasExplicitSetCookie
+    ? lines.filter((l) => /^\s*set-cookie\s*:/i.test(l))
+    : lines.filter((l) => !/^\s*cookie\s*:/i.test(l) && SET_COOKIE_ATTR_HINT.test(l));
+  if (setCookieCandidates.length > 0) {
+    const parsedSetCookies = setCookieCandidates
+      .map((l) => parseSetCookieLine(l, defaultDomain))
+      .filter((c): c is CookieMutationInput => c !== null);
+    if (parsedSetCookies.length > 0) {
+      return { kind: 'set-cookie', cookies: parsedSetCookies };
+    }
   }
 
   // 3. Fallback: Cookie: header string (a=1; b=2)

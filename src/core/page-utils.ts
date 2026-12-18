@@ -9,6 +9,7 @@ import type {
   SnippetItem,
   TokenFinding,
 } from '../types';
+import { COPI_SCHEMA_VERSION } from '../version';
 import { maskSecretValue } from './decoders';
 
 const UNLOCK_STYLE_ID = '__copi_unlock_style__';
@@ -200,7 +201,7 @@ export function buildDiagnosticReport(input: DiagnosticReportInput): {
 
   const payload = {
     format: 'copi-diagnostic-report',
-    version: 1,
+    version: COPI_SCHEMA_VERSION,
     generatedAt: new Date().toISOString(),
     domain: input.domain,
     secretsMasked: input.maskSecrets,
@@ -212,7 +213,7 @@ export function buildDiagnosticReport(input: DiagnosticReportInput): {
   };
 
   const lines: string[] = [
-    `# Copi Diagnostic Report — ${input.domain || 'unknown'}`,
+    `# Copi Diagnostic Report (${input.domain || 'unknown'})`,
     '',
     `- Generated: ${payload.generatedAt}`,
     `- Secrets Masked: ${input.maskSecrets ? 'Yes' : 'No'}`,
@@ -261,7 +262,7 @@ export function buildDiagnosticReport(input: DiagnosticReportInput): {
   if (failedRequests.length > 0) {
     lines.push('## Failed Network Requests');
     for (const r of failedRequests) {
-      lines.push(`- \`${r.method} ${r.url}\` → **${r.status || 'ERR'}** (${r.durationMs}ms)${r.error ? ` — ${r.error}` : ''}`);
+      lines.push(`- \`${r.method} ${r.url}\` → **${r.status || 'ERR'}** (${r.durationMs}ms)${r.error ? `: ${r.error}` : ''}`);
     }
     lines.push('');
   }
@@ -271,7 +272,7 @@ export function buildDiagnosticReport(input: DiagnosticReportInput): {
 
 export interface CopiSettingsBackup {
   format: 'copi-settings-backup';
-  version: 1;
+  version: typeof COPI_SCHEMA_VERSION;
   exportedAt: string;
   settings: Partial<CopiSettings>;
   freezeRules: FreezeRule[];
@@ -287,7 +288,7 @@ export function buildSettingsBackup(input: {
 }): string {
   const backup: CopiSettingsBackup = {
     format: 'copi-settings-backup',
-    version: 1,
+    version: COPI_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
     settings: input.settings,
     freezeRules: input.freezeRules,
@@ -304,7 +305,7 @@ export function parseSettingsBackup(raw: string): CopiSettingsBackup {
   }
   return {
     format: 'copi-settings-backup',
-    version: 1,
+    version: COPI_SCHEMA_VERSION,
     exportedAt: typeof parsed.exportedAt === 'string' ? parsed.exportedAt : new Date().toISOString(),
     settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {},
     freezeRules: Array.isArray(parsed.freezeRules) ? parsed.freezeRules : [],

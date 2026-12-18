@@ -4,7 +4,8 @@ import { sharedWatcher } from '../../core/watcher';
 import type { I18nDict } from '../../core/i18n';
 import { downloadTextFile } from '../../core/page-utils';
 import type { FreezeRule, WatcherEvent, WatchTargetType } from '../../types';
-import { CopyIcon, LockIcon, TrashIcon } from '../icons';
+import { CopyIcon, DotIcon, LockIcon, TrashIcon } from '../icons';
+import { DetailBar, type DetailPaneMode, initialDetailMode } from './DetailBar';
 
 interface WatcherTabProps {
   dict: I18nDict;
@@ -33,6 +34,7 @@ export function WatcherTab({
 }: WatcherTabProps): JSX.Element {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filter, setFilter] = useState<WatcherFilter>('all');
+  const [detailMode, setDetailMode] = useState<DetailPaneMode>(() => initialDetailMode());
   const paused = sharedWatcher.isPaused();
   const installed = sharedWatcher.isInstalled();
 
@@ -66,10 +68,10 @@ export function WatcherTab({
               }
             }}
           >
-            {!installed ? dict.enableWatcher : paused ? 'Resume' : '● Recording'}
+            {!installed ? dict.enableWatcher : paused ? 'Resume' : <><DotIcon /> Recording</>}
           </button>
         ) : (
-          <span class="copi-badge green">● Live HttpOnly Stream</span>
+          <span class="copi-badge green"><DotIcon /> Live HttpOnly Stream</span>
         )}
 
         <div class="copi-subtabs">
@@ -117,7 +119,7 @@ export function WatcherTab({
         </div>
       </div>
 
-      <div class="copi-split">
+      <div class={`copi-split detail-${detailMode}`}>
         <div class="copi-list-pane">
           {rules.length > 0 && (
             <div class="copi-card" style={{ padding: '10px' }}>
@@ -168,7 +170,10 @@ export function WatcherTab({
               <div
                 key={ev.id}
                 class={`copi-row ${selected?.id === ev.id ? 'selected' : ''}`}
-                onClick={() => setSelectedId(ev.id)}
+                onClick={() => {
+                  setSelectedId(ev.id);
+                  if (detailMode === 'min') setDetailMode('open');
+                }}
               >
                 <div class="copi-row-top">
                   <span
@@ -195,6 +200,13 @@ export function WatcherTab({
         </div>
 
         <div class="copi-detail-pane">
+          <DetailBar
+            label={selected ? `${selected.target}: ${selected.key}` : 'Detail'}
+            mode={detailMode}
+            onModeChange={setDetailMode}
+            onQuickCopy={selected ? () => onCopy(selected.after ?? selected.before ?? '', `Copied "${selected.key}"`) : undefined}
+          />
+          <div class="copi-detail-content">
           {selected ? (
             <div>
               <div class="copi-card">
@@ -239,6 +251,7 @@ export function WatcherTab({
           ) : (
             <div class="copi-empty">{dict.watcherSelect}</div>
           )}
+          </div>
         </div>
       </div>
     </div>

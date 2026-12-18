@@ -1,3 +1,5 @@
+import type { COPI_SCHEMA_VERSION } from '../version';
+
 export type RuntimeMode = 'extension' | 'userscript' | 'standalone';
 
 export type SameSiteMode = 'unspecified' | 'no_restriction' | 'lax' | 'strict';
@@ -276,7 +278,7 @@ export interface EnvironmentInfo {
 
 export interface CopiSessionBundle {
   format: 'copi-session-bundle';
-  version: 1;
+  version: typeof COPI_SCHEMA_VERSION;
   exportedAt: string;
   origin: string;
   domain: string;
@@ -287,7 +289,7 @@ export interface CopiSessionBundle {
 
 export interface EncryptedCopiPayload {
   format: 'copi-encrypted-bundle';
-  version: 1;
+  version: typeof COPI_SCHEMA_VERSION;
   alg: 'AES-256-GCM';
   kdf: 'PBKDF2-SHA256';
   iterations: number;
@@ -306,10 +308,13 @@ export interface CopiSettings {
   consoleEnabled: boolean;
   dock?: 'float' | 'bottom' | 'right';
   sheetHeightVh?: number;
+  rightDockWidth?: number;
   activeTab?: string;
   winPos?: { x: number; y: number; w: number; h: number };
   fabPos?: { x: number; y: number };
   maskSecrets?: boolean;
   autoRefresh?: boolean;
   mockRules?: MockRule[];
+  pinnedCookies?: string[];
+  pinnedStorage?: string[];
 }

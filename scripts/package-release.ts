@@ -1,13 +1,14 @@
-import { cpSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { COPI_VERSION } from '../src/version';
 import { runBuild } from './build';
+import { buildBilingualReleaseNotes } from './release-notes';
 
 const ROOT = process.cwd();
 const DIST = join(ROOT, 'dist');
 const RELEASE = join(ROOT, 'release');
 
-const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version: string };
-const tag = process.env.RELEASE_TAG || `v${pkg.version}`;
+const tag = process.env.RELEASE_TAG || `v${COPI_VERSION}`;
 
 function zipDirectory(sourceDir: string, outZipPath: string): void {
   const isWin = process.platform === 'win32';
@@ -40,8 +41,10 @@ async function main() {
   const firefoxZip = join(RELEASE, `copi-extension-firefox-${tag}.zip`);
   zipDirectory(join(DIST, 'extension-chrome'), chromeZip);
   zipDirectory(join(DIST, 'extension-firefox'), firefoxZip);
+  writeFileSync(join(RELEASE, 'RELEASE_NOTES.md'), buildBilingualReleaseNotes(tag), 'utf8');
 
   console.log(`\nRelease assets packaged for ${tag} in release/:`);
+  console.log(`  - release/RELEASE_NOTES.md`);
   console.log(`  - release/copi.min.js`);
   console.log(`  - release/copi.user.js`);
   console.log(`  - release/copi.via.user.js`);
