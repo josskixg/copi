@@ -4,8 +4,9 @@ import { sharedWatcher } from '../../core/watcher';
 import type { I18nDict } from '../../core/i18n';
 import { downloadTextFile } from '../../core/page-utils';
 import type { FreezeRule, WatcherEvent, WatchTargetType } from '../../types';
-import { CopyIcon, DotIcon, LockIcon, TrashIcon } from '../icons';
+import { DotIcon, LockIcon, TrashIcon } from '../icons';
 import { DetailBar, type DetailPaneMode, initialDetailMode } from './DetailBar';
+import { M3ActionMenu } from './M3Menu';
 
 interface WatcherTabProps {
   dict: I18nDict;
@@ -89,32 +90,30 @@ export function WatcherTab({
 
         <div style={{ marginLeft: 'auto', display: 'flex', gap: '5px', alignItems: 'center' }}>
           <span class="copi-badge sky">{rules.filter((r) => r.enabled).length} Frozen</span>
-          <button
-            type="button"
-            class="copi-btn sm"
+          <M3ActionMenu
+            label={dict.exportBtn}
+            ariaLabel="Watcher export menu"
             disabled={events.length === 0}
-            onClick={() => onCopy(sharedWatcher.exportEventsJson(), 'Watcher log JSON copied')}
-          >
-            <CopyIcon /> {dict.exportBtn}
-          </button>
-          <button
-            type="button"
-            class="copi-btn sm"
-            disabled={events.length === 0}
-            onClick={() => {
-              downloadTextFile(`copi-watcher-${Date.now()}.json`, sharedWatcher.exportEventsJson(), 'application/json');
-              onNotify(`Downloaded ${events.length} watcher event(s).`);
-            }}
-          >
-            .json
-          </button>
+            items={[
+              { id: 'copy', label: 'Copy JSON log', onSelect: () => onCopy(sharedWatcher.exportEventsJson(), 'Watcher log JSON copied') },
+              {
+                id: 'download',
+                label: 'Download JSON log',
+                hint: '.json',
+                onSelect: () => {
+                  downloadTextFile(`copi-watcher-${Date.now()}.json`, sharedWatcher.exportEventsJson(), 'application/json');
+                  onNotify(`Downloaded ${events.length} watcher event(s).`);
+                },
+              },
+            ]}
+          />
           <button
             type="button"
             class="copi-btn danger sm"
             onClick={() => sharedWatcher.clearEvents()}
             disabled={events.length === 0}
           >
-            <TrashIcon /> {dict.clear} ({events.length})
+            <TrashIcon size={13} /> {dict.clear} ({events.length})
           </button>
         </div>
       </div>

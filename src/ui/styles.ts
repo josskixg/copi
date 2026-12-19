@@ -1,3 +1,4 @@
+import { COPI_STYLES_MENU } from './styles-menu';
 import { COPI_STYLES_SHELL } from './styles-shell';
 import { COPI_STYLES_SPLIT } from './styles-split';
 
@@ -174,6 +175,36 @@ const COPI_STYLES_WIDGETS = /* css */ `
   background: var(--md-surface-container-high);
   color: var(--md-on-surface-variant);
   border-bottom: 1px solid var(--md-outline-variant);
+}
+.copi-notice-dismissible {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+}
+.copi-notice-body {
+  flex: 1;
+  min-width: 0;
+}
+.copi-notice-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: var(--shape-full);
+  background: transparent;
+  color: var(--md-on-surface-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) {
+  .copi-notice-close:hover {
+    background: var(--md-state-hover);
+    color: var(--md-on-surface);
+  }
 }
 
 /* Console */
@@ -448,4 +479,4 @@ const COPI_STYLES_WIDGETS = /* css */ `
 }
 `;
 
-export const COPI_STYLES = `${COPI_STYLES_SHELL}\n${COPI_STYLES_SPLIT}\n${COPI_STYLES_WIDGETS}`;
+export const COPI_STYLES = `${COPI_STYLES_SHELL}\n${COPI_STYLES_SPLIT}\n${COPI_STYLES_MENU}\n${COPI_STYLES_WIDGETS}`;

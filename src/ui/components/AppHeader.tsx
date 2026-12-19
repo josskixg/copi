@@ -1,6 +1,6 @@
 import type { JSX } from 'preact';
 import type { CopiAdapter } from '../../adapters/types';
-import type { AppLocale } from '../../types';
+import type { AppLocale, UpdateCheckResult } from '../../types';
 import type { CopiTabId, DockMode, TabDef } from '../app-helpers';
 import {
   CloseIcon,
@@ -27,6 +27,7 @@ export interface AppHeaderProps {
   sheetHeightVh: number;
   activeTab: CopiTabId;
   tabDefs: TabDef[];
+  updateInfo?: UpdateCheckResult | null;
   onSheetDragStart: (e: PointerEvent) => void;
   onWindowDragStart: (e: PointerEvent) => void;
   onOpenCommandPalette: () => void;
@@ -53,6 +54,7 @@ export function AppHeader({
   sheetHeightVh,
   activeTab,
   tabDefs,
+  updateInfo,
   onSheetDragStart,
   onWindowDragStart,
   onOpenCommandPalette,
@@ -97,6 +99,19 @@ export function AppHeader({
         </div>
 
         <div class="copi-header-spacer" />
+
+        {updateInfo?.hasUpdate && (
+          <a
+            href={updateInfo.releaseUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="copi-btn primary sm"
+            style={{ height: '28px', padding: '0 10px', textDecoration: 'none', flexShrink: 0 }}
+            title={`New release available: v${updateInfo.latestVersion} (current v${updateInfo.currentVersion})`}
+          >
+            <ExternalIcon size={13} /> v{updateInfo.latestVersion}
+          </a>
+        )}
 
         <button
           type="button"

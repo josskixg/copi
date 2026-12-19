@@ -3,8 +3,9 @@ import { useEffect, useState } from 'preact/hooks';
 import type { CopiAdapter } from '../../adapters/types';
 import { downloadTextFile } from '../../core/page-utils';
 import type { CacheBucketInfo } from '../../types';
-import { CopyIcon, TrashIcon } from '../icons';
+import { TrashIcon } from '../icons';
 import { DetailBar, type DetailPaneMode } from './DetailBar';
+import { M3ActionMenu } from './M3Menu';
 
 interface CacheApiPaneProps {
   adapter: CopiAdapter;
@@ -71,41 +72,36 @@ export function CacheApiPane({
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
                 <b style={{ fontFamily: 'var(--md-mono)' }}>{activeCacheBucket.name}</b>
-                <button
-                  type="button"
-                  class="copi-btn sm"
-                  style={{ marginLeft: 'auto' }}
-                  disabled={activeCacheBucket.entries.length === 0}
-                  onClick={() => onCopy(activeCacheBucket.entries.map((e) => e.url).join('\n'), `Copied ${activeCacheBucket.entries.length} cache URL(s)`)}
-                >
-                  <CopyIcon /> URLs
-                </button>
-                <button
-                  type="button"
-                  class="copi-btn sm"
-                  disabled={activeCacheBucket.entries.length === 0}
-                  onClick={() => {
-                    downloadTextFile(
-                      `copi-cache-${activeCacheBucket.name}.json`,
-                      JSON.stringify(activeCacheBucket, null, 2),
-                      'application/json',
-                    );
-                    onNotify(`Exported cache bucket "${activeCacheBucket.name}".`);
-                  }}
-                >
-                  .json
-                </button>
-                <button
-                  type="button"
-                  class="copi-btn danger sm"
-                  onClick={async () => {
-                    await adapter.deleteCacheBucket(activeCacheBucket.name, selectedTabId);
-                    await onReload();
-                    onNotify(`Deleted cache "${activeCacheBucket.name}".`);
-                  }}
-                >
-                  <TrashIcon /> Delete Bucket
-                </button>
+                <div style={{ marginLeft: 'auto', display: 'flex', gap: '5px' }}>
+                  <M3ActionMenu
+                    label="Export"
+                    ariaLabel="Cache bucket export menu"
+                    disabled={activeCacheBucket.entries.length === 0}
+                    items={[
+                      { id: 'urls', label: 'Copy all URLs', onSelect: () => onCopy(activeCacheBucket.entries.map((e) => e.url).join('\n'), `Copied ${activeCacheBucket.entries.length} cache URL(s)`) },
+                      {
+                        id: 'json',
+                        label: 'Download bucket JSON',
+                        hint: '.json',
+                        onSelect: () => {
+                          downloadTextFile(`copi-cache-${activeCacheBucket.name}.json`, JSON.stringify(activeCacheBucket, null, 2), 'application/json');
+                          onNotify(`Exported cache bucket "${activeCacheBucket.name}".`);
+                        },
+                      },
+                    ]}
+                  />
+                  <button
+                    type="button"
+                    class="copi-btn danger sm"
+                    onClick={async () => {
+                      await adapter.deleteCacheBucket(activeCacheBucket.name, selectedTabId);
+                      await onReload();
+                      onNotify(`Deleted cache "${activeCacheBucket.name}".`);
+                    }}
+                  >
+                    <TrashIcon size={13} /> Delete Bucket
+                  </button>
+                </div>
               </div>
               {activeCacheBucket.entries.map((entry) => (
                 <div key={entry.url} class="copi-card" style={{ padding: '10px' }}>

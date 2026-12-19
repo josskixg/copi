@@ -4,7 +4,8 @@ import { sharedConsoleHook } from '../../core/console-hook';
 import type { I18nDict } from '../../core/i18n';
 import { downloadTextFile } from '../../core/page-utils';
 import type { ConsoleEntry, ConsoleLevel } from '../../types';
-import { CopyIcon, DotIcon } from '../icons';
+import { DotIcon, TrashIcon } from '../icons';
+import { M3ActionMenu } from './M3Menu';
 
 interface ConsoleTabProps {
   dict: I18nDict;
@@ -44,76 +45,78 @@ export function ConsoleTab({ dict, entries, canHookPage, onCopy, onNotify }: Con
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       <div class="copi-toolbar">
-        <button
-          type="button"
-          class={`copi-btn sm ${sharedConsoleHook.isInstalled() ? 'primary' : ''}`}
-          onClick={() => {
-            if (sharedConsoleHook.isInstalled()) sharedConsoleHook.uninstall();
-            else sharedConsoleHook.install();
-          }}
-        >
-          {sharedConsoleHook.isInstalled() ? <><DotIcon /> Hook Active</> : 'Enable Console Capture'}
-        </button>
-        <div class="copi-subtabs">
-          {(['all', 'log', 'info', 'warn', 'error', 'result'] as LevelFilter[]).map((lv) => (
-            <button
-              key={lv}
-              type="button"
-              class={`copi-subtab ${levelFilter === lv ? 'active' : ''}`}
-              onClick={() => setLevelFilter(lv)}
-            >
-              {lv === 'all' ? 'All' : lv}
-            </button>
-          ))}
+        <div class="copi-toolbar-row">
+          <button
+            type="button"
+            class={`copi-btn sm ${sharedConsoleHook.isInstalled() ? 'primary' : ''}`}
+            onClick={() => {
+              if (sharedConsoleHook.isInstalled()) sharedConsoleHook.uninstall();
+              else sharedConsoleHook.install();
+            }}
+          >
+            {sharedConsoleHook.isInstalled() ? <><DotIcon /> Hook Active</> : 'Enable Capture'}
+          </button>
+          <input
+            class="copi-input copi-search"
+            type="text"
+            placeholder="Filter logs..."
+            style={{ height: '30px', padding: '4px 12px' }}
+            value={query}
+            onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
+          />
+          <M3ActionMenu
+            label="Export"
+            ariaLabel="Console export menu"
+            disabled={filtered.length === 0}
+            items={[
+              { id: 'copy', label: 'Copy log text', onSelect: () => onCopy?.(sharedConsoleHook.exportText(filtered), `Copied ${filtered.length} log line(s)`) },
+              {
+                id: 'download',
+                label: 'Download log file',
+                hint: '.log',
+                onSelect: () => {
+                  downloadTextFile(`copi-console-${Date.now()}.log`, sharedConsoleHook.exportText(filtered));
+                  onNotify?.(`Exported ${filtered.length} log line(s).`);
+                },
+              },
+            ]}
+          />
+          <button type="button" class="copi-btn danger sm" disabled={entries.length === 0} onClick={() => sharedConsoleHook.clear()}>
+            <TrashIcon size={13} /> {dict.clear} ({entries.length})
+          </button>
         </div>
-        <input
-          class="copi-input"
-          type="text"
-          placeholder="Filter logs…"
-          style={{ maxWidth: '140px', padding: '4px 9px' }}
-          value={query}
-          onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
-        />
-        <button
-          type="button"
-          class="copi-btn sm"
-          disabled={filtered.length === 0}
-          onClick={() => onCopy?.(sharedConsoleHook.exportText(filtered), `Copied ${filtered.length} log line(s)`)}
-        >
-          <CopyIcon />
-        </button>
-        <button
-          type="button"
-          class="copi-btn sm"
-          disabled={filtered.length === 0}
-          onClick={() => {
-            downloadTextFile(`copi-console-${Date.now()}.log`, sharedConsoleHook.exportText(filtered));
-            onNotify?.(`Exported ${filtered.length} log line(s).`);
-          }}
-        >
-          .log
-        </button>
-        <button type="button" class="copi-btn danger sm" disabled={entries.length === 0} onClick={() => sharedConsoleHook.clear()}>
-          {dict.clear} ({entries.length})
-        </button>
-        {canHookPage && (
-          <div style={{ marginLeft: 'auto', display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              class="copi-btn sm"
-              onClick={() => sharedConsoleHook.evalExpression('document.cookie')}
-            >
-              document.cookie
-            </button>
-            <button
-              type="button"
-              class="copi-btn sm"
-              onClick={() => sharedConsoleHook.evalExpression('Object.keys(localStorage)')}
-            >
-              localStorage keys
-            </button>
+        <div class="copi-toolbar-filters">
+          <div class="copi-subtabs">
+            {(['all', 'log', 'info', 'warn', 'error', 'result'] as LevelFilter[]).map((lv) => (
+              <button
+                key={lv}
+                type="button"
+                class={`copi-subtab ${levelFilter === lv ? 'active' : ''}`}
+                onClick={() => setLevelFilter(lv)}
+              >
+                {lv === 'all' ? 'All' : lv}
+              </button>
+            ))}
           </div>
-        )}
+          {canHookPage && (
+            <div style={{ marginLeft: 'auto', display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                class="copi-btn sm"
+                onClick={() => sharedConsoleHook.evalExpression('document.cookie')}
+              >
+                document.cookie
+              </button>
+              <button
+                type="button"
+                class="copi-btn sm"
+                onClick={() => sharedConsoleHook.evalExpression('Object.keys(localStorage)')}
+              >
+                localStorage keys
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       <div class="copi-console-log">

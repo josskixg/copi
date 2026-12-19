@@ -326,7 +326,14 @@ export function VaultTab({
         {subTab === 'profiles' && (
           <div>
             <div class="copi-card">
-              <div class="copi-card-title"><span>Save Session Snapshot ({currentDomain})</span></div>
+              <div class="copi-card-title">
+                <span>Save Session Snapshot ({currentDomain})</span>
+                {profiles.length >= 2 && (
+                  <button type="button" class="copi-btn sm" onClick={() => openDiff(profiles[0].id, profiles[1].id)}>
+                    Compare 2 Profiles
+                  </button>
+                )}
+              </div>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                 <input
                   class="copi-input" style={{ flex: 1, minWidth: '180px' }}
@@ -385,6 +392,7 @@ export function VaultTab({
             profiles={profiles} liveSnapshot={liveSnapshot} flowBaseline={flowBaseline}
             diffBaseId={diffBaseId} diffTargetId={diffTargetId}
             onBaseChange={setDiffBaseId} onTargetChange={setDiffTargetId}
+            onCopy={onCopy}
           />
         )}
 

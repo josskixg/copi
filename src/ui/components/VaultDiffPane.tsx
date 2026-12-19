@@ -2,6 +2,8 @@ import type { JSX } from 'preact';
 import { useMemo } from 'preact/hooks';
 import { diffSessions, type SessionSnapshotInput } from '../../core/diff';
 import type { SessionProfile } from '../../types';
+import { CopyIcon } from '../icons';
+import { M3Select } from './M3Menu';
 
 export interface VaultDiffPaneProps {
   profiles: SessionProfile[];
@@ -11,6 +13,7 @@ export interface VaultDiffPaneProps {
   diffTargetId: string;
   onBaseChange: (id: string) => void;
   onTargetChange: (id: string) => void;
+  onCopy?: (text: string, label?: string) => void;
 }
 
 export function VaultDiffPane({
@@ -21,6 +24,7 @@ export function VaultDiffPane({
   diffTargetId,
   onBaseChange,
   onTargetChange,
+  onCopy,
 }: VaultDiffPaneProps): JSX.Element {
   const resolvedTargetId = diffTargetId || (flowBaseline ? 'live' : profiles[0]?.id || 'live');
 
@@ -33,21 +37,13 @@ export function VaultDiffPane({
     return diffSessions(resolveSnap(diffBaseId), resolveSnap(resolvedTargetId));
   }, [diffBaseId, resolvedTargetId, profiles, liveSnapshot, flowBaseline]);
 
-  const renderSnapshotOptions = () => (
-    <>
-      <option value="live">Current Live Session</option>
-      {flowBaseline && (
-        <option value="baseline">
-          Captured Flow Baseline ({new Date(flowBaseline.createdAt).toLocaleTimeString()})
-        </option>
-      )}
-      {profiles.map((p) => (
-        <option key={p.id} value={p.id}>
-          {p.name} ({p.domain})
-        </option>
-      ))}
-    </>
-  );
+  const snapshotOptions = [
+    { value: 'live', label: 'Current Live Session' },
+    ...(flowBaseline
+      ? [{ value: 'baseline', label: 'Captured Flow Baseline', hint: new Date(flowBaseline.createdAt).toLocaleTimeString() }]
+      : []),
+    ...profiles.map((p) => ({ value: p.id, label: p.name, hint: p.domain })),
+  ];
 
   const sections = (
     [
@@ -62,34 +58,62 @@ export function VaultDiffPane({
       <div class="copi-card">
         <div class="copi-card-title">
           <span>Compare Sessions (Base → Target)</span>
-          <span class="copi-badge amber">{diffReport.totalChanges} changes</span>
+          <div style={{ display: 'flex', gap: '5px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <span class="copi-badge amber">{diffReport.totalChanges} changes</span>
+            <button
+              type="button"
+              class="copi-btn sm"
+              disabled={diffBaseId === resolvedTargetId}
+              onClick={() => {
+                onBaseChange(resolvedTargetId);
+                onTargetChange(diffBaseId);
+              }}
+            >
+              Swap
+            </button>
+            {onCopy && (
+              <button
+                type="button"
+                class="copi-btn sm"
+                disabled={diffReport.totalChanges === 0}
+                onClick={() => onCopy(JSON.stringify(diffReport, null, 2), `Copied diff report (${diffReport.totalChanges} changes)`)}
+              >
+                <CopyIcon /> JSON
+              </button>
+            )}
+          </div>
         </div>
         <div class="copi-form-grid">
           <label class="copi-field">
             <span class="copi-label">Base Snapshot</span>
-            <select
-              class="copi-select"
+            <M3Select
               value={diffBaseId}
-              onChange={(e) => onBaseChange((e.target as HTMLSelectElement).value)}
-            >
-              {renderSnapshotOptions()}
-            </select>
+              options={snapshotOptions}
+              onChange={onBaseChange}
+              ariaLabel="Base snapshot"
+              style={{ width: '100%' }}
+            />
           </label>
           <label class="copi-field">
             <span class="copi-label">Target Snapshot</span>
-            <select
-              class="copi-select"
+            <M3Select
               value={resolvedTargetId}
-              onChange={(e) => onTargetChange((e.target as HTMLSelectElement).value)}
-            >
-              {renderSnapshotOptions()}
-            </select>
+              options={snapshotOptions}
+              onChange={onTargetChange}
+              ariaLabel="Target snapshot"
+              alignEnd
+              style={{ width: '100%' }}
+            />
           </label>
         </div>
       </div>
 
       {diffReport.totalChanges === 0 ? (
-        <div class="copi-empty">Both snapshots are identical.</div>
+        <div class="copi-empty">
+          {diffBaseId === resolvedTargetId
+            ? 'Base and Target point to the same snapshot. Pick two different profiles or sessions above.'
+            : 'Both snapshots are identical.'}
+        </div>
       ) : (
         sections.map(([label, list]) => (
           <div key={label} class="copi-card">

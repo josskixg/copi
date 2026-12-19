@@ -3,40 +3,34 @@ import { COPI_VERSION } from '../src/version';
 export function buildBilingualReleaseNotes(tag = `v${COPI_VERSION}`): string {
   return `## Bahasa Indonesia (${tag})
 
-### Fitur Baru & Pembaruan Besar v2.0
-- **Cookie Engine v2 (CHIPS, Multi-Store & Root Domain)**: Extension MV3 kini memindai seluruh cookie store (Firefox Containers / Incognito) lewat \`getAllCookieStores()\` serta cookie terpartisi CHIPS (\`partitionKey: {}\`), dengan pengelompokan otomatis **root domain + subdomain** (misal membuka \`www.instagram.com\` langsung menampilkan \`.instagram.com\`, \`i.instagram.com\`, dan \`www.instagram.com\`).
-- **Userscript \`GM_cookie\` Dual-API + Fallback Chain**: Mendukung API callback maupun Promise (\`GM.cookie.list\`), menggabungkan hasil \`{}\`, \`{ url }\`, dan \`{ partitionKey: {} }\` dengan \`cookieStore\`/\`document.cookie\` agar tidak ada cookie yang terlewat.
-- **Badge \`CHIPS\` & \`Store\` + Bulk Export Pilihan**: Baris dan inspektor cookie menampilkan status \`partitionKey\`/\`storeId\`, serta bilah aksi masal kini mendukung salin \`JSON\`, \`Set-Cookie\`, \`copi1:\` Share, dan \`Header\` hanya untuk item terpilih.
-- **Network Monitor v2 (Anti-Crash & \`sendBeacon\`)**: Hook \`fetch\`, \`XHR\`, \`WebSocket\`, dan \`navigator.sendBeacon\` diisolasi penuh agar kegagalan \`res.clone()\`, streaming SSE/video/biner besar, atau \`getAllResponseHeaders() === null\` tidak pernah memicu error pada halaman target.
-- **Diagnosa Network Lebih Jelas & Filter Lengkap**: Penanda \`ABORT\`, \`OPAQUE\`, \`SENT\`/\`DROP\` (Beacon), \`>500ms\` (slow), filter baru (\`slow\`, \`beacon\`, \`opaque\`), tombol salin **Python \`requests\`** dan **Response Body**, plus **Regex toggle** untuk aturan Mock/Block.
-- **Vault Auth Detection & Bulk Storage Share**: Kartu profil Vault menampilkan jumlah cookie \`HttpOnly\` / \`Auth\`, mempertahankan \`storeId\` & \`partitionKey\` saat Apply, dan tab Storage mendukung salin \`copi1:\` Share untuk key terpilih.
-- **Penjelasan Transparan \`HttpOnly\` (Instagram \`sessionid\`)**: Cookie seperti \`sessionid\`, \`mid\`, atau \`datr\` di Instagram berflag \`HttpOnly\` sehingga browser memblokir JavaScript halaman (\`Via @grant none\` / Bookmarklet) membacanya; gunakan **Extension MV3** atau **Tampermonkey 5+ (\`GM_cookie\`)** untuk akses penuh.
+### Fitur Baru & Pembaruan Utama
+- **Live Raw Headers \`chrome.webRequest\` (Extension MV3)**: Subtab baru **Raw (MV3)** di tab Network menangkap trafik HTTP asli per tab langsung dari *network stack* browser (` + "`extraHeaders`" + ` di Chromium, fallback otomatis di Firefox), menampilkan header mentah **\`Cookie:\`** dan **\`Set-Cookie:\`** (termasuk **\`HttpOnly\`** seperti \`sessionid\` Instagram) layaknya tab Network F12!
+- **Copy & Import Langsung \`Set-Cookie:\`**: Pada subtab **Raw (MV3)** tersedia filter cepat (\`All\`, \`Set-Cookie\`, \`Cookie\`, \`XHR/Fetch\`, \`Doc\`, \`4xx/Err\`), opsi *All tabs*, tombol **Copy \`Set-Cookie\`**, **Import to Cookies**, **Copy \`Cookie:\`**, dan **Copy \`cURL\`** lengkap dengan header \`Cookie:\` asli.
+- **Tombol Cek & Notifikasi Update Otomatis**: Extension MV3 mengecek rilis terbaru di GitHub secara ringan (di-cache 6 jam di background service worker). Jika versi baru tersedia, tombol **` + "`vX.Y.Z`" + `** otomatis muncul di header panel untuk langsung membuka halaman unduhan rilis terbaru, plus tombol manual **Check for Updates** di tab **Tools → Info & Reset**.
+- **Banner Notice Bisa Di-Hide & Toolbar Cookies \`Compact\`**: Seluruh banner informasi (termasuk notice \`Web / Bookmarklet\` / \`HttpOnly\` dan MV3 \`webRequest\`) kini memiliki tombol tutup (\`×\`) yang tersimpan di \`localStorage\` (dapat dikembalikan lewat **Restore Hidden Notices** di Tools), dan toolbar Cookies memiliki tombol **Compact / Tools** untuk menyembunyikan baris chip & tombol aksi saat ingin ruang daftar maksimal.
+- **Multi-Format \`Copy All\` & Download (11 Mode Cookies)**: Tombol **Copy All** dan download sekarang memiliki pemilih format yang tersimpan di \`localStorage\`: **Cookies** mendukung \`JSON\`, \`Plain\`, \`Header\`, \`Set-Cookie\`, \`Netscape\`, \`cURL\`, \`Python\`, \`Playwright\`, \`Puppeteer\`, \`Go\`, dan \`PowerShell\` (plus tombol **Auth (N)** untuk menyalin cookie yang dipin/berpola auth saja dan bulk \`Plain\`); **Storage** (\`localStorage\` / \`sessionStorage\`) mendukung \`JSON\`, \`Plain\`, \`JS\`, \`ENV\`, \`CSV\`, dan \`TSV\` (plus bulk \`Plain\`).
+- **Tutup Total Floating Icon & Blocklist Domain**: Ikon mengambang Copi kini memiliki tombol tutup (\`×\`) langsung di sudut kiri-atas plus tombol **Hide Floating Icon** dan **Hide Icon on <domain>** (blocklist permanen per situs) di tab **Tools → Info & Reset** lengkap dengan tombol **Undo** 6 detik. Tetap bisa dibuka lagi lewat reload (untuk tutup sementara), ketuk 3 jari (userscript), atau \`Alt+Shift+C\`.
+- **Peningkatan \`Raw (MV3)\`, \`<24h\` & Vault Diff**: Subtab **Raw (MV3)** menambah kolom pencarian URL/isi header, tombol **Copy \`fetch\`**, **Copy \`Python\`**, dan export **\`.json\`**. Filter Cookies **\`<24h\`** menambah tombol **Extend All +30d**, dan **Session Vault** menambah tombol **Compare 2 Profiles**, **Swap**, serta **Copy JSON** pada laporan diff.
 
-### Perbaikan Bug
-- Memperbaiki potensi \`fetch()\` gagal di situs target akibat \`res.clone()\` atau \`input.clone()\` yang berada di blok \`try/catch\` request utama.
-- Memperbaiki error \`Cannot read properties of null (reading 'trim')\` saat \`xhr.getAllResponseHeaders()\` bernilai \`null\` pada request batal/CORS.
-- Memperbaiki kesalahan \`replay()\` CORS dengan menghapus header terlarang browser (\`Host\`, \`Cookie\`, \`Origin\`, \`Sec-*\`) dan tidak memaksa \`credentials: 'include'\` pada endpoint lintas-origin.
-- Memperbaiki crash \`'byteLength' in data\` saat \`WebSocket.send()\` dipanggil dengan payload primitif/null.
-- Menghapus tag rilis lama \`v1.0.0\` sampai \`v1.2.0\` dan memulai ulang dari \`v2.0.0\`.
+### Catatan & Batas MV3
+- Di Manifest V3, \`chrome.webRequest\` bersifat *read-only observer* dan tidak menyediakan *response body*; gunakan subtab **HTTP** untuk melihat body JSON / Replay / Mock.
+- Userscript Via (\`@grant none\`) dan Bookmarklet tetap tunduk pada sandbox JS browser sehingga tidak bisa membaca header \`Cookie:\` / \`Set-Cookie:\` (\`HttpOnly\`).
 
 ---
 
 ## English (${tag})
 
-### Major v2.0 Features & Upgrades
-- **Cookie Engine v2 (CHIPS, Multi-Store & Root Domain)**: Extension MV3 now queries all cookie stores via \`getAllCookieStores()\` (Incognito / Firefox Containers) plus Chromium CHIPS partitioned cookies (\`partitionKey: {}\`), and defaults to **root domain + all subdomains** (e.g. opening \`www.instagram.com\` captures \`.instagram.com\`, \`i.instagram.com\`, and \`www.instagram.com\`).
-- **Dual-API \`GM_cookie\` + Merged Fallback Chain**: Supports both callback and Promise \`GM.cookie\` APIs, merging \`{}\`, \`{ url }\`, and \`{ partitionKey: {} }\` with \`cookieStore\`/\`document.cookie\` so no accessible cookie is silently dropped.
-- **\`CHIPS\` & \`Store\` Badges + Selected Bulk Export**: Displays \`partitionKey\` and \`storeId\` on cookie rows and details, with selected-only export for \`JSON\`, \`Set-Cookie\`, \`copi1:\` Share, and \`Header\`.
-- **Crash-Proof Network Monitor v2 + \`sendBeacon\`**: Fully isolates \`fetch\`, \`XHR\`, \`WebSocket\`, and \`navigator.sendBeacon\` interception so \`res.clone()\`, streaming SSE/binary responses, or \`getAllResponseHeaders() === null\` can never break host sites.
-- **Rich Network Diagnostics & Filters**: Distinguishes \`ABORT\`, \`OPAQUE\`, \`BEACON\`, and \`>500ms\` slow requests with dedicated filter chips, one-click **Python \`requests\`** and **Response Body** copy buttons, and **Regex matching** on Mock/Block rules.
-- **Vault Auth Metadata & Selected Storage Share**: Profile cards show \`HttpOnly\` / \`Auth\` counts, preserve \`storeId\` and \`partitionKey\` on Apply, and Storage bulk bar supports \`copi1:\` Share for checked keys.
-- **Clear \`HttpOnly\` Boundary Notice**: Explains transparently why Instagram cookies such as \`sessionid\`, \`mid\`, and \`datr\` require **Extension MV3** or **Tampermonkey 5+ (\`GM_cookie\`)** rather than webpage JavaScript (\`Via @grant none\` / Bookmarklet).
+### New Features & Highlights
+- **Live Raw Headers via \`chrome.webRequest\` (Extension MV3)**: New **Raw (MV3)** subtab in Network captures real HTTP traffic per tab directly from the browser network stack (using \`extraHeaders\` on Chromium with automatic Firefox fallback), exposing raw **\`Cookie:\`** and **\`Set-Cookie:\`** headers (including **\`HttpOnly\`** cookies like Instagram \`sessionid\`).
+- **One-Click \`Set-Cookie:\` Copy & Import**: Filter by \`All\`, \`Set-Cookie\`, \`Cookie\`, \`XHR/Fetch\`, \`Doc\`, or \`4xx/Err\`, toggle *All tabs*, copy raw \`Set-Cookie:\` or \`Cookie:\` headers, **Import to Cookies** directly, or copy **\`cURL\`** including the real \`Cookie:\` header.
+- **In-Extension Update Button & Checker**: Extension MV3 checks GitHub Releases lazily (cached 6 hours in the service worker). When a newer version exists, a compact **\`vX.Y.Z\`** update button appears in the header linking straight to the latest release, alongside a manual **Check for Updates** card in **Tools → Info & Reset**.
+- **Dismissible Notices & Collapsible \`Compact\` Toolbar**: Info banners (including \`Web / Bookmarklet\` / \`HttpOnly\` and MV3 \`webRequest\` notices) can now be dismissed persistently with \`×\` (restorable via **Restore Hidden Notices** in Tools), and the Cookies toolbar adds a **Compact / Tools** toggle to collapse filters & action rows for maximum list room.
+- **Multi-Format \`Copy All\` & Download (11 Cookie Modes)**: Persisted format selectors sit right next to **Copy All** and drive the matching download extension: **Cookies** supports \`JSON\`, \`Plain\`, \`Header\`, \`Set-Cookie\`, \`Netscape\`, \`cURL\`, \`Python\`, \`Playwright\`, \`Puppeteer\`, \`Go\`, and \`PowerShell\` (plus an **Auth (N)** button for pinned/auth cookies and bulk \`Plain\`); **Storage** (\`localStorage\` / \`sessionStorage\`) supports \`JSON\`, \`Plain\`, \`JS\`, \`ENV\`, \`CSV\`, and \`TSV\` (plus bulk \`Plain\`).
+- **Fully Close Floating Icon & Per-Site Blocklist**: The overlay floating icon now has a direct \`×\` close button at its top-left corner plus **Hide Floating Icon** and **Hide Icon on <domain>** (persistent per-site blocklist) in **Tools → Info & Reset**, with a 6-second **Undo** action. Reopen anytime via reload (temporary close), 3-finger tap (userscript), or \`Alt+Shift+C\`.
+- **Upgraded \`Raw (MV3)\`, \`<24h\` & Vault Diff**: The **Raw (MV3)** subtab adds free-text URL/header search, **Copy \`fetch\`**, **Copy \`Python\`**, and **\`.json\`** export. The Cookies **\`<24h\`** filter adds **Extend All +30d**, and **Session Vault** adds **Compare 2 Profiles**, **Swap**, and **Copy JSON** on diff reports.
 
-### Bug Fixes
-- Fixed \`fetch()\` observer errors (\`res.clone()\` / \`input.clone()\`) propagating into host site promises.
-- Fixed \`TypeError\` when \`xhr.getAllResponseHeaders()\` returns \`null\` on aborted or CORS-blocked requests.
-- Fixed CORS \`replay()\` failures by stripping forbidden browser headers and defaulting cross-origin replay to \`credentials: 'same-origin'\`.
-- Fixed \`'byteLength' in data\` crash in patched \`WebSocket.send()\` for non-object payloads.
-- Removed legacy \`v1.0.0\` through \`v1.2.0\` tags and bumped cleanly to \`v2.0.0\`.
+### MV3 Notes
+- \`chrome.webRequest\` in MV3 is a read-only observer without response bodies; use the **HTTP** subtab for response bodies, Replay, and Mock/Block rules.
+- Via Userscript (\`@grant none\`) and Bookmarklet remain sandboxed to page JavaScript and cannot read \`Cookie:\` / \`Set-Cookie:\` (\`HttpOnly\`).
 `;
 }

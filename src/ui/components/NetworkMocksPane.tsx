@@ -4,6 +4,7 @@ import type { I18nDict } from '../../core/i18n';
 import { sharedNetworkHook } from '../../core/network';
 import type { MockRule, WebSocketFrame } from '../../types';
 import { PlusIcon, TrashIcon } from '../icons';
+import { M3Select } from './M3Menu';
 
 export interface NetworkMocksPaneProps {
   mode: 'ws' | 'mocks';
@@ -118,28 +119,26 @@ export function NetworkMocksPane({
         <div class="copi-form-grid">
           <label class="copi-field">
             <span class="copi-label">Method</span>
-            <select
-              class="copi-select"
+            <M3Select
               value={newRule.method}
-              onChange={(e) => setNewRule({ ...newRule, method: (e.target as HTMLSelectElement).value })}
-            >
-              {['ALL', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
+              options={['ALL', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((m) => ({ value: m, label: m }))}
+              onChange={(val) => setNewRule({ ...newRule, method: val })}
+              ariaLabel="Mock rule method"
+              style={{ width: '100%' }}
+            />
           </label>
           <label class="copi-field">
             <span class="copi-label">Action</span>
-            <select
-              class="copi-select"
+            <M3Select
               value={newRule.action}
-              onChange={(e) => setNewRule({ ...newRule, action: (e.target as HTMLSelectElement).value as 'block' | 'mock' })}
-            >
-              <option value="mock">Mock JSON Response</option>
-              <option value="block">Block Request</option>
-            </select>
+              options={[
+                { value: 'mock', label: 'Mock JSON Response' },
+                { value: 'block', label: 'Block Request' },
+              ]}
+              onChange={(val) => setNewRule({ ...newRule, action: val as 'block' | 'mock' })}
+              ariaLabel="Mock rule action"
+              style={{ width: '100%' }}
+            />
           </label>
           <label class="copi-field full">
             <span class="copi-label">{newRule.isRegex ? 'URL Regex (case-insensitive)' : 'URL Contains'}</span>

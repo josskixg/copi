@@ -6,6 +6,7 @@ import { downloadTextFile } from '../../core/page-utils';
 import type { IndexedDbInfo, IndexedDbRecord } from '../../types';
 import { CopyIcon, PlusIcon, TrashIcon } from '../icons';
 import { DetailBar, type DetailPaneMode } from './DetailBar';
+import { M3ActionMenu } from './M3Menu';
 
 interface IndexedDbPaneProps {
   adapter: CopiAdapter;
@@ -170,23 +171,27 @@ export function IndexedDbPane({
           {activeDb && activeStore ? (
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
-                <span style={{ fontFamily: 'var(--md-mono)', fontWeight: 600, color: 'var(--md-primary)' }}>{activeDb} / {activeStore}</span>
-                <input class="copi-input" placeholder="Filter records…" value={idbSearch} onInput={(e) => setIdbSearch((e.target as HTMLInputElement).value)} style={{ maxWidth: '160px', padding: '5px 10px', marginLeft: 'auto' }} />
-                <button type="button" class="copi-btn sm" onClick={() => onCopy(JSON.stringify(filteredRecords.map((r) => r.value), null, 2), 'Store JSON copied')}><CopyIcon /> Export</button>
-                <button
-                  type="button"
-                  class="copi-btn sm"
-                  onClick={() => {
-                    downloadTextFile(`copi-idb-${activeDb}-${activeStore}.json`, JSON.stringify(filteredRecords.map((r) => ({ key: r.key, value: r.value })), null, 2), 'application/json');
-                    onNotify(`Downloaded ${filteredRecords.length} record(s).`);
-                  }}
-                >
-                  .json
-                </button>
-                <button type="button" class="copi-btn sm" onClick={handleExportFullDb}>Full DB</button>
+                <input class="copi-input copi-search" placeholder="Filter records..." value={idbSearch} onInput={(e) => setIdbSearch((e.target as HTMLInputElement).value)} style={{ height: '30px', padding: '4px 12px', minWidth: '120px' }} />
+                <M3ActionMenu
+                  label="Export"
+                  ariaLabel="IndexedDB export and import menu"
+                  items={[
+                    { id: 'copy', label: 'Copy store JSON', onSelect: () => onCopy(JSON.stringify(filteredRecords.map((r) => r.value), null, 2), 'Store JSON copied') },
+                    {
+                      id: 'dl-store',
+                      label: 'Download store JSON',
+                      hint: '.json',
+                      onSelect: () => {
+                        downloadTextFile(`copi-idb-${activeDb}-${activeStore}.json`, JSON.stringify(filteredRecords.map((r) => ({ key: r.key, value: r.value })), null, 2), 'application/json');
+                        onNotify(`Downloaded ${filteredRecords.length} record(s).`);
+                      },
+                    },
+                    { id: 'dl-db', label: 'Export full DB', hint: '.json', onSelect: handleExportFullDb },
+                    { id: 'import', label: 'Import JSON file', onSelect: () => idbImportRef.current?.click() },
+                  ]}
+                />
                 <input ref={idbImportRef} type="file" accept=".json" style={{ display: 'none' }} onChange={handleImportIdbFile} />
-                <button type="button" class="copi-btn sm" onClick={() => idbImportRef.current?.click()}>Import</button>
-                <button type="button" class="copi-btn primary sm" onClick={() => setIdbEditor({ text: '{\n  \n}' })}><PlusIcon /> Put</button>
+                <button type="button" class="copi-btn primary sm" onClick={() => setIdbEditor({ text: '{\n  \n}' })}><PlusIcon size={13} /> Put</button>
               </div>
 
               {idbEditor !== null && (

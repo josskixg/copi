@@ -177,6 +177,33 @@ export interface WebSocketFrame {
   size: number;
 }
 
+export interface RawWebRequestEntry {
+  id: string;
+  requestId: string;
+  tabId: number;
+  timestamp: number;
+  method: string;
+  url: string;
+  type: string;
+  statusCode: number;
+  statusLine: string;
+  durationMs: number;
+  requestHeaders: Record<string, string>;
+  responseHeaders: Record<string, string>;
+  cookieHeader: string;
+  setCookieLines: string[];
+  error?: string;
+}
+
+export interface UpdateCheckResult {
+  hasUpdate: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  releaseUrl: string;
+  checkedAt: number;
+  error?: string;
+}
+
 export interface SnippetItem {
   id: string;
   name: string;
@@ -322,4 +349,5 @@ export interface CopiSettings {
   mockRules?: MockRule[];
   pinnedCookies?: string[];
   pinnedStorage?: string[];
+  fabHiddenDomains?: string[];
 }

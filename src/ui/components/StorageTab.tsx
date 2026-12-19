@@ -1,15 +1,22 @@
 import type { JSX } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { CopiAdapter } from '../../adapters/types';
+import { formatStorageForCopy } from '../../core/copy-modes';
 import { decodeShareString, encodeShareString, inspectShareString } from '../../core/crypto';
 import { maskSecretValue } from '../../core/decoders';
 import type { I18nDict } from '../../core/i18n';
-import { downloadTextFile, formatBytes } from '../../core/page-utils';
 import type { CacheBucketInfo, FreezeRule, IndexedDbInfo, StorageEntry, TabTarget } from '../../types';
-import { CopyIcon, LinkIcon, LockIcon, PlusIcon, RefreshIcon, StarIcon, TrashIcon } from '../icons';
+import { CopyIcon, LinkIcon, LockIcon, StarIcon, TrashIcon } from '../icons';
 import { CacheApiPane } from './CacheApiPane';
 import { DetailBar, type DetailPaneMode, initialDetailMode } from './DetailBar';
 import { IndexedDbPane } from './IndexedDbPane';
+import {
+  matchesStorageFilter,
+  type StorageFilter,
+  type StorageSortBy,
+  type StorageSubTab,
+  StorageToolbar,
+} from './StorageToolbar';
 import { ValueInspector } from './ValueInspector';
 
 interface StorageTabProps {
@@ -34,9 +41,6 @@ interface StorageTabProps {
   onCopy: (text: string, label?: string) => void;
 }
 
-type StorageSubTab = 'localStorage' | 'sessionStorage' | 'indexedDB' | 'cache';
-const QUOTA_APPROX = 5 * 1024 * 1024;
-
 export function StorageTab({
   adapter, dict, localEntries, sessionEntries, idbCount, cacheCount, tabs, selectedTabId,
   onSelectTab, freezeRules, currentDomain = '', pinnedStorage = [], maskSecrets = false,
@@ -49,7 +53,8 @@ export function StorageTab({
   const [importText, setImportText] = useState('');
   const [importReplace, setImportReplace] = useState(false);
   const [localQuery, setLocalQuery] = useState('');
-  const [sortBy, setSortBy] = useState<'name' | 'size-desc' | 'size-asc'>('name');
+  const [sortBy, setSortBy] = useState<StorageSortBy>('name');
+  const [filter, setFilter] = useState<StorageFilter>('all');
   const [checkedKeys, setCheckedKeys] = useState<Set<string>>(new Set());
   const [detailMode, setDetailMode] = useState<DetailPaneMode>(() => initialDetailMode());
   const importFileRef = useRef<HTMLInputElement | null>(null);
@@ -85,7 +90,10 @@ export function StorageTab({
 
   const filteredKv = useMemo(() => {
     const q = (localQuery.trim() || searchQuery.trim()).toLowerCase();
-    const list = !q ? [...kvList] : kvList.filter((e) => e.key.toLowerCase().includes(q) || e.value.toLowerCase().includes(q));
+    const list = kvList.filter((e) => {
+      if (!matchesStorageFilter(e, filter, isStoragePinned(kvArea, e.key), isKeyFrozen(kvArea, e.key))) return false;
+      return !q || e.key.toLowerCase().includes(q) || e.value.toLowerCase().includes(q);
+    });
     return list.sort((a, b) => {
       const pa = isStoragePinned(kvArea, a.key) ? 0 : 1;
       const pb = isStoragePinned(kvArea, b.key) ? 0 : 1;
@@ -94,7 +102,7 @@ export function StorageTab({
       if (sortBy === 'size-asc') return a.size - b.size;
       return a.key.localeCompare(b.key);
     });
-  }, [kvList, localQuery, searchQuery, sortBy, kvArea, currentDomain, pinnedStorage]);
+  }, [kvList, localQuery, searchQuery, sortBy, filter, kvArea, currentDomain, pinnedStorage, freezeRules]);
 
   const toggleCheckedKey = (key: string) => {
     setCheckedKeys((prev) => {
@@ -109,9 +117,6 @@ export function StorageTab({
     () => (!filteredKv.length ? null : (selectedKey && filteredKv.find((e) => e.key === selectedKey)) || filteredKv[0]),
     [filteredKv, selectedKey],
   );
-  const kvAsObject = useMemo(() => Object.fromEntries(kvList.map((e) => [e.key, e.value])), [kvList]);
-  const buildStorageJsSnippet = (area: 'localStorage' | 'sessionStorage') =>
-    `Object.entries(${JSON.stringify(kvAsObject, null, 2)}).forEach(([k,v])=>${area}.setItem(k,String(v)));`;
 
   const handleBulkDeleteKv = async () => {
     if (!checkedEntries.length) return;
@@ -230,77 +235,37 @@ export function StorageTab({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-      <div class="copi-toolbar">
-        <div class="copi-subtabs">
-          <button type="button" class={`copi-subtab ${subTab === 'localStorage' ? 'active' : ''}`} onClick={() => switchKvTab('localStorage')}>
-            localStorage ({localEntries.length})
-          </button>
-          <button type="button" class={`copi-subtab ${subTab === 'sessionStorage' ? 'active' : ''}`} onClick={() => switchKvTab('sessionStorage')}>
-            sessionStorage ({sessionEntries.length})
-          </button>
-          <button type="button" class={`copi-subtab ${subTab === 'indexedDB' ? 'active' : ''}`} onClick={() => setSubTab('indexedDB')}>
-            IndexedDB ({dbs.length || idbCount})
-          </button>
-          <button type="button" class={`copi-subtab ${subTab === 'cache' ? 'active' : ''}`} onClick={() => setSubTab('cache')}>
-            Cache API ({cachesList.length || cacheCount})
-          </button>
-        </div>
-
-        {adapter.capabilities.canCrossTabStorage && tabs.length > 0 && (
-          <select class="copi-select" value={selectedTabId ?? tabs[0].id} onChange={(e) => onSelectTab(Number((e.target as HTMLSelectElement).value))} style={{ maxWidth: '220px' }}>
-            {tabs.map((t) => <option key={t.id} value={t.id}>{t.active ? '[Active] ' : ''}{t.origin} ({t.title.slice(0, 22)})</option>)}
-          </select>
-        )}
-
-        <div class="copi-toolbar-actions">
-          {isKvTab ? (
-            <>
-              <div class="copi-toolbar-row">
-                <input
-                  class="copi-input"
-                  type="text"
-                  placeholder={`Filter ${subTab}…`}
-                  value={localQuery}
-                  onInput={(e) => setLocalQuery((e.target as HTMLInputElement).value)}
-                  style={{ flex: '1 1 130px', minWidth: '100px', height: '30px', padding: '4px 10px' }}
-                />
-                <select class="copi-select" value={sortBy} onChange={(e) => setSortBy((e.target as HTMLSelectElement).value as 'name' | 'size-desc' | 'size-asc')} title="Sort keys" style={{ padding: '3px 8px', height: '30px' }}>
-                  <option value="name">A-Z</option>
-                  <option value="size-desc">Size: High</option>
-                  <option value="size-asc">Size: Low</option>
-                </select>
-                <button type="button" class="copi-btn sm" aria-label={dict.refresh} onClick={() => onRefresh()}><RefreshIcon /></button>
-              </div>
-              <div class="copi-toolbar-btns">
-                <button type="button" class="copi-btn sm" disabled={kvList.length === 0} onClick={() => onCopy(JSON.stringify(kvAsObject, null, 2), `Copied all ${kvList.length} ${subTab} item(s) as JSON`)}>
-                  <CopyIcon /> Copy All
-                </button>
-                <button
-                  type="button"
-                  class="copi-btn sm"
-                  disabled={kvList.length === 0}
-                  title="Copy compressed single-line copi1: share string"
-                  onClick={async () => {
-                    const token = await encodeShareString(JSON.stringify(kvAsObject));
-                    onCopy(token, `Copied compact share string (${kvList.length} ${subTab} keys)`);
-                  }}
-                >
-                  <LinkIcon /> Share
-                </button>
-                <button type="button" class="copi-btn sm" disabled={kvList.length === 0} onClick={() => onCopy(buildStorageJsSnippet(kvArea), `Copied ${subTab} JS restore snippet`)}>JS</button>
-                <button type="button" class="copi-btn sm" disabled={kvList.length === 0} onClick={() => { downloadTextFile(`copi-${subTab}.json`, JSON.stringify(kvAsObject, null, 2), 'application/json'); onNotify(`Downloaded ${kvList.length} ${subTab} item(s).`); }}>.json</button>
-                <button type="button" class={`copi-btn sm ${importOpen ? 'primary' : ''}`} onClick={() => setImportOpen((v) => !v)}>Import</button>
-                <button type="button" class="copi-btn primary sm" onClick={() => { setEditing({ key: '', value: '', isNew: true }); if (detailMode === 'min') setDetailMode('open'); }}>
-                  <PlusIcon /> {dict.add}
-                </button>
-                <button type="button" class="copi-btn danger sm" disabled={kvList.length === 0} onClick={handleClearKv}><TrashIcon /> {dict.clear}</button>
-              </div>
-            </>
-          ) : (
-            <button type="button" class="copi-btn sm" aria-label={dict.refresh} onClick={() => { onRefresh(); loadIdbAndCache(); }}><RefreshIcon /></button>
-          )}
-        </div>
-      </div>
+      <StorageToolbar
+        dict={dict}
+        subTab={subTab}
+        kvArea={kvArea}
+        kvList={kvList}
+        filteredCount={filteredKv.length}
+        localCount={localEntries.length}
+        sessionCount={sessionEntries.length}
+        idbDisplayCount={dbs.length || idbCount}
+        cacheDisplayCount={cachesList.length || cacheCount}
+        activeBytes={activeBytes}
+        canCrossTabStorage={adapter.capabilities.canCrossTabStorage}
+        tabs={tabs}
+        selectedTabId={selectedTabId}
+        localQuery={localQuery}
+        sortBy={sortBy}
+        filter={filter}
+        importOpen={importOpen}
+        onSelectTab={onSelectTab}
+        onSwitchKvTab={switchKvTab}
+        onSwitchPane={(next) => setSubTab(next)}
+        onQueryChange={setLocalQuery}
+        onSortChange={setSortBy}
+        onFilterChange={setFilter}
+        onToggleImport={() => setImportOpen((v) => !v)}
+        onStartNew={() => { setEditing({ key: '', value: '', isNew: true }); if (detailMode === 'min') setDetailMode('open'); }}
+        onClearKv={handleClearKv}
+        onRefresh={() => { onRefresh(); if (!isKvTab) loadIdbAndCache(); }}
+        onCopy={onCopy}
+        onNotify={onNotify}
+      />
 
       {isKvTab && importOpen && (
         <div class="copi-card" style={{ margin: '10px 14px 0', flexShrink: 0 }}>
@@ -334,41 +299,12 @@ export function StorageTab({
         </div>
       )}
 
-      {isKvTab && (
-        <div class="copi-quota-strip">
-          <div class="copi-quota-row">
-            <span>{subTab} usage: <b>{formatBytes(activeBytes)}</b> / ~5 MB typical limit</span>
-            <span>{kvList.length} keys</span>
-          </div>
-          <div class="copi-progress">
-            <div class={`copi-progress-fill ${activeBytes > QUOTA_APPROX * 0.85 ? 'error' : activeBytes > QUOTA_APPROX * 0.6 ? 'warn' : ''}`} style={{ width: `${Math.min(100, Math.max(1, (activeBytes / QUOTA_APPROX) * 100))}%` }} />
-          </div>
-        </div>
-      )}
-
       {isKvTab && checkedKeys.size > 0 && (
         <div class="copi-bulk-bar">
           <span class="copi-badge amber">{checkedKeys.size} {dict.selectedCount}</span>
-          <button
-            type="button"
-            class="copi-btn sm"
-            onClick={() => {
-              const obj = Object.fromEntries(checkedEntries.map((e) => [e.key, e.value]));
-              onCopy(JSON.stringify(obj, null, 2), `Copied ${checkedEntries.length} selected key(s) JSON`);
-            }}
-          >
-            <CopyIcon /> JSON
-          </button>
-          <button
-            type="button"
-            class="copi-btn sm"
-            onClick={async () => {
-              const obj = Object.fromEntries(checkedEntries.map((e) => [e.key, e.value]));
-              onCopy(await encodeShareString(JSON.stringify(obj)), `Copied ${checkedEntries.length} selected key(s) copi1:`);
-            }}
-          >
-            <LinkIcon /> Share
-          </button>
+          <button type="button" class="copi-btn sm" onClick={() => onCopy(formatStorageForCopy('plain', kvArea, checkedEntries), `Copied ${checkedEntries.length} selected key(s) plain`)}><CopyIcon /> Plain</button>
+          <button type="button" class="copi-btn sm" onClick={() => onCopy(formatStorageForCopy('json', kvArea, checkedEntries), `Copied ${checkedEntries.length} selected key(s) JSON`)}><CopyIcon /> JSON</button>
+          <button type="button" class="copi-btn sm" onClick={async () => onCopy(await encodeShareString(formatStorageForCopy('json', kvArea, checkedEntries)), `Copied ${checkedEntries.length} selected key(s) copi1:`)}><LinkIcon /> Share</button>
           <button type="button" class="copi-btn danger sm" onClick={handleBulkDeleteKv}><TrashIcon /> {dict.deleteSelected}</button>
           <button type="button" class="copi-btn sm" style={{ marginLeft: 'auto' }} onClick={() => setCheckedKeys(new Set())}>{dict.cancel}</button>
         </div>
@@ -441,16 +377,17 @@ export function StorageTab({
                 </div>
               ) : selectedEntry ? (
                 <div>
-                  <div class="copi-card">
-                    <div class="copi-card-title">
-                      <span style={{ color: 'var(--md-primary)', textTransform: 'none', fontSize: '13.5px', fontFamily: 'var(--md-mono)' }}>{selectedEntry.key}</span>
-                      <div style={{ display: 'flex', gap: '5px' }}>
+                  <div class="copi-card" style={{ padding: '8px 10px', marginBottom: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      <span class="copi-badge muted">{subTab}</span>
+                      <span class="copi-badge amber">{selectedEntry.size} chars</span>
+                      <div style={{ marginLeft: 'auto', display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
                         <button type="button" class={`copi-btn sm ${isKeyFrozen(kvArea, selectedEntry.key) ? 'primary' : ''}`} onClick={() => onToggleStorageFreeze(kvArea, selectedEntry)}>
-                          <LockIcon locked={isKeyFrozen(kvArea, selectedEntry.key)} />
+                          <LockIcon size={13} locked={isKeyFrozen(kvArea, selectedEntry.key)} />
                           {isKeyFrozen(kvArea, selectedEntry.key) ? dict.frozen : dict.freeze}
                         </button>
                         <button type="button" class="copi-btn sm" onClick={() => onCopy(`${kvArea}.setItem(${JSON.stringify(selectedEntry.key)}, ${JSON.stringify(selectedEntry.value)});`, `Copied ${kvArea}.setItem snippet`)}>
-                          <CopyIcon /> JS
+                          <CopyIcon size={13} /> JS
                         </button>
                         <button type="button" class="copi-btn sm" onClick={() => { setEditing({ key: selectedEntry.key, origKey: selectedEntry.key, value: selectedEntry.value, isNew: false }); if (detailMode === 'min') setDetailMode('open'); }}>
                           {dict.edit}
@@ -458,10 +395,9 @@ export function StorageTab({
                         <button type="button" class="copi-btn sm" onClick={() => { setEditing({ key: `${selectedEntry.key}_copy`, value: selectedEntry.value, isNew: true }); if (detailMode === 'min') setDetailMode('open'); }}>
                           {dict.clone}
                         </button>
-                        <button type="button" class="copi-btn danger sm" aria-label={dict.delete} onClick={() => handleDeleteKv(selectedEntry)}><TrashIcon /></button>
+                        <button type="button" class="copi-btn danger sm" aria-label={dict.delete} onClick={() => handleDeleteKv(selectedEntry)}><TrashIcon size={13} /></button>
                       </div>
                     </div>
-                    <div style={{ fontSize: '11.5px', color: 'var(--md-on-surface-muted)' }}>Area: {subTab} · Size: {selectedEntry.size} chars</div>
                   </div>
                   <ValueInspector value={selectedEntry.value} maskSecrets={maskSecrets} onCopy={onCopy} />
                 </div>

@@ -38,6 +38,21 @@ export const COPI_STYLES_SPLIT = /* css */ `
   border-color: var(--md-primary);
   box-shadow: 0 0 0 1px var(--md-primary);
 }
+.copi-select {
+  appearance: none;
+  background-color: var(--md-surface-container-high);
+  border-color: var(--md-outline-variant);
+  padding-right: 26px;
+  cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--md-on-surface-muted) 50%), linear-gradient(135deg, var(--md-on-surface-muted) 50%, transparent 50%);
+  background-position: calc(100% - 14px) 52%, calc(100% - 10px) 52%;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+}
+.copi-select option {
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface);
+}
 .copi-textarea {
   font-family: var(--md-mono);
   font-size: 12px;
@@ -46,8 +61,9 @@ export const COPI_STYLES_SPLIT = /* css */ `
   min-height: 88px;
 }
 .copi-search {
-  flex: 1;
-  min-width: 150px;
+  flex: 1 1 0;
+  min-width: 0;
+  width: 0;
   border-radius: var(--shape-full);
   padding-inline: 14px;
   background: var(--md-surface-container-high);
@@ -294,14 +310,41 @@ export const COPI_STYLES_SPLIT = /* css */ `
   gap: 6px;
   align-items: center;
   width: 100%;
-  flex-wrap: wrap;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+.copi-toolbar-row > :not(.copi-search) {
+  flex-shrink: 0;
 }
 .copi-toolbar-btns {
   display: flex;
-  gap: 4px;
+  gap: 5px;
   align-items: center;
   flex-wrap: wrap;
   width: 100%;
+}
+.copi-toolbar-filters {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.copi-quota-inline {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--md-on-surface-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.copi-quota-inline .copi-progress {
+  width: 48px;
+  height: 4px;
+  margin: 0;
 }
 /* Collapsed & Full detail pane modes on ALL widths */
 .copi-split.detail-min { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
@@ -317,9 +360,6 @@ export const COPI_STYLES_SPLIT = /* css */ `
 .copi-split.detail-min .copi-detail-grip { display: block; }
 .copi-split.detail-full { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr); }
 .copi-split.detail-full .copi-list-pane { display: none; }
-@media (min-width: 721px) {
-  .copi-toolbar-actions { width: auto; margin-left: auto; }
-}
 @container copi-panel (max-width: 720px) {
   .copi-cap-pill, .copi-header-ctrlk, .copi-segmented { display: none; }
   .copi-header { padding: 5px 8px 5px 10px; min-height: 44px; gap: 3px; }

@@ -11,13 +11,13 @@ import { runSnippetCode } from '../core/page-utils';
 import { sharedWatcher } from '../core/watcher';
 import type {
   AppLocale, ConsoleEntry, CookieItem, CopiSettings, DomainSummary, FreezeRule,
-  MockRule, NetworkEntry, SessionProfile, SnippetItem, StorageEntry, TabTarget, WatcherEvent, WebSocketFrame,
+  MockRule, NetworkEntry, SessionProfile, SnippetItem, StorageEntry, TabTarget, UpdateCheckResult, WatcherEvent, WebSocketFrame,
 } from '../types';
 import {
   beginFabDrag, beginRightDockResize, beginSheetDrag, beginWindowDrag, beginWindowResize, buildAppCommands,
   buildTabDefs, clampFabPos, clampWinPos, clearOriginData, computePanelLayout, copyTextSafe, type CopiTabId,
-  createSessionSnapshot, defaultFabPos, defaultWinPos, type DockMode, entriesToRecord, readCachedTheme,
-  type ResizeDir, resolveInitialTheme, restoreSettingsBackup, saveAndPruneAutoBackup, toggleNormalizedDomain,
+  createSessionSnapshot, defaultFabPos, defaultWinPos, type DockMode, entriesToRecord, isDomainInList, readCachedFabHidden,
+  readCachedTheme, type ResizeDir, resolveInitialTheme, restoreSettingsBackup, saveAndPruneAutoBackup, toggleNormalizedDomain,
   VALID_TABS, writeCachedTheme,
 } from './app-helpers';
 import { AppHeader } from './components/AppHeader';
@@ -30,7 +30,7 @@ import { TokensTab } from './components/TokensTab';
 import { ToolsTab } from './components/ToolsTab';
 import { VaultTab } from './components/VaultTab';
 import { WatcherTab } from './components/WatcherTab';
-import { CookieLogoIcon } from './icons';
+import { CloseIcon, CookieLogoIcon } from './icons';
 
 export type { CopiTabId, DockMode };
 export interface AppProps { adapter: CopiAdapter; displayMode: 'overlay' | 'full'; initialOpen?: boolean; isPopup?: boolean; }
@@ -38,7 +38,8 @@ interface ToastState { message: string; undo?: { label: string; run: () => Promi
 
 export function App({ adapter, displayMode, initialOpen = true, isPopup = false }: AppProps): JSX.Element {
   const [open, setOpen] = useState(displayMode === 'full' ? true : initialOpen);
-  const [fabHidden, setFabHidden] = useState(false);
+  const [fabHidden, setFabHidden] = useState(() => displayMode === 'overlay' && !initialOpen && readCachedFabHidden());
+  const [fabHiddenDomains, setFabHiddenDomains] = useState<string[]>([]);
   const [hiddenForPicker, setHiddenForPicker] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => readCachedTheme());
   const [locale, setLocale] = useState<AppLocale>('en');
@@ -77,6 +78,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
   const [consoleEntries, setConsoleEntries] = useState<ConsoleEntry[]>(() => sharedConsoleHook.getEntries());
   const [winPos, setWinPos] = useState(defaultWinPos);
   const [fabPos, setFabPos] = useState(defaultFabPos);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
 
   const dict = getDict(locale);
   const autoRunDoneRef = useRef(false);
@@ -151,6 +153,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
   const applySharedSettings = (s: CopiSettings, nextTheme: 'dark' | 'light') => {
     setTheme(nextTheme); writeCachedTheme(nextTheme); setLocale(s.locale ?? 'en');
     setProtectedDomains(s.protectedDomains ?? []); setAutoAttachDomains(s.autoAttachDomains ?? []);
+    setFabHiddenDomains(s.fabHiddenDomains ?? []);
     setPinnedCookies(s.pinnedCookies ?? []); setPinnedStorage(s.pinnedStorage ?? []);
     setMaskSecrets(Boolean(s.maskSecrets)); setAutoRefresh(Boolean(s.autoRefresh));
     if (s.dock === 'float' || s.dock === 'bottom' || s.dock === 'right') setDock(s.dock);
@@ -165,8 +168,10 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
       if (s.winPos && Number.isFinite(s.winPos.x) && Number.isFinite(s.winPos.y)) setWinPos(clampWinPos(s.winPos));
       if (s.fabPos && Number.isFinite(s.fabPos.x) && Number.isFinite(s.fabPos.y)) setFabPos(clampFabPos(s.fabPos));
       if (Array.isArray(s.mockRules) && s.mockRules.length > 0) sharedNetworkHook.setMockRules(s.mockRules);
+      if (displayMode === 'overlay' && !initialOpen && isDomainInList(s.fabHiddenDomains, typeof location !== 'undefined' ? location.hostname : '')) setFabHidden(true);
     }).catch(() => {});
     refreshData(undefined, undefined, true);
+    adapter.checkForUpdate?.(false).then((info) => { if (info) setUpdateInfo(info); }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -257,7 +262,8 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
   const changeTab = (next: CopiTabId) => { setActiveTab(next); void persistSettings({ activeTab: next }); };
   const hideFabTemporarily = () => {
     setOpen(false); setFabHidden(true);
-    notify(adapter.capabilities.canHookPage ? 'Floating button hidden. Restore via 3-finger tap or Alt+Shift+C.' : 'Floating button hidden. Restore via Alt+Shift+C.');
+    const how = adapter.capabilities.runtime === 'userscript' ? 'Reload, 3-finger tap, or Alt+Shift+C' : 'Reload or Alt+Shift+C';
+    notify(`Floating icon closed. ${how} to reopen.`, { label: dict.undo, run: async () => setFabHidden(false) });
   };
   const toggleSheetExpand = () => setSheetHeightVh((h) => {
     const next = h >= 86 ? 48 : 95; void persistSettings({ sheetHeightVh: next }); return next;
@@ -275,34 +281,35 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
     setAutoAttachDomains(res.next); await persistSettings({ autoAttachDomains: res.next });
     notify(res.exists ? `Disabled auto-overlay on "${res.clean}".` : `Auto-open overlay enabled on "${res.clean}".`);
   };
+  const handleToggleFabHiddenDomain = async (domain: string) => {
+    const res = toggleNormalizedDomain(fabHiddenDomains, domain);
+    if (!res) return;
+    setFabHiddenDomains(res.next); await persistSettings({ fabHiddenDomains: res.next });
+    if (res.exists) return notify(`Floating icon re-enabled on "${res.clean}".`);
+    setOpen(false); setFabHidden(true);
+    notify(`Icon hidden on "${res.clean}". Reopen via ${adapter.capabilities.runtime === 'userscript' ? '3-finger tap / ' : ''}Alt+Shift+C.`, {
+      label: dict.undo,
+      run: async () => { const u = res.next.filter((d) => d.toLowerCase() !== res.clean); setFabHiddenDomains(u); setFabHidden(false); await persistSettings({ fabHiddenDomains: u }); },
+    });
+  };
   const handleTogglePinCookie = (c: CookieItem) => setPinnedCookies((prev) => {
-    const key = `${c.domain.replace(/^\./, '').toLowerCase()}|${c.name}`;
-    const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
-    void persistSettings({ pinnedCookies: next }); return next;
+    const k = `${c.domain.replace(/^\./, '').toLowerCase()}|${c.name}`;
+    const next = prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k]; void persistSettings({ pinnedCookies: next }); return next;
   });
   const handleTogglePinStorage = (area: 'localStorage' | 'sessionStorage', storageKey: string) => setPinnedStorage((prev) => {
-    const key = `${area}|${ctx.domain.replace(/^\./, '').toLowerCase()}|${storageKey}`;
-    const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
-    void persistSettings({ pinnedStorage: next }); return next;
+    const k = `${area}|${ctx.domain.replace(/^\./, '').toLowerCase()}|${storageKey}`;
+    const next = prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k]; void persistSettings({ pinnedStorage: next }); return next;
   });
   const handleSaveSnippets = async (next: SnippetItem[]) => { setSnippets(next); await adapter.saveSnippets(next); };
-
-  const syncFreezeRules = async (msg: string) => {
-    const all = sharedWatcher.getRules();
-    await adapter.saveFreezeRules(all); setFreezeRules([...all]); notify(msg);
-  };
-  const toggleAndSaveFreeze = async (target: 'cookie' | 'localStorage' | 'sessionStorage', key: string, val: string | null, dom: string, label: string) => {
-    const updated = sharedWatcher.toggleFreeze(target, key, val, dom);
-    await syncFreezeRules(updated.enabled ? `Frozen ${label}.` : `Unfrozen "${key}".`);
+  const syncFreezeRules = async (msg: string) => { const all = sharedWatcher.getRules(); await adapter.saveFreezeRules(all); setFreezeRules([...all]); notify(msg); };
+  const toggleAndSaveFreeze = async (t: 'cookie' | 'localStorage' | 'sessionStorage', key: string, val: string | null, dom: string, label: string) => {
+    const updated = sharedWatcher.toggleFreeze(t, key, val, dom); await syncFreezeRules(updated.enabled ? `Frozen ${label}.` : `Unfrozen "${key}".`);
   };
   const handleToggleCookieFreeze = (c: CookieItem) => toggleAndSaveFreeze('cookie', c.name, c.value, c.domain, `"${c.name}"`);
   const handleToggleStorageFreeze = (t: 'localStorage' | 'sessionStorage', e: StorageEntry) => toggleAndSaveFreeze(t, e.key, e.value, ctx.domain, `${t}["${e.key}"]`);
   const handleFreezeFromEvent = (ev: WatcherEvent) => toggleAndSaveFreeze(ev.target, ev.key, ev.after ?? ev.before, ctx.domain, `${ev.target}["${ev.key}"]`);
   const handleRemoveRule = async (id: string) => { sharedWatcher.removeRule(id); await syncFreezeRules('Freeze rule removed.'); };
-  const handleToggleRule = async (id: string) => {
-    const next = freezeRules.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r));
-    await adapter.saveFreezeRules(next); setFreezeRules(next);
-  };
+  const handleToggleRule = async (id: string) => { const next = freezeRules.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r)); await adapter.saveFreezeRules(next); setFreezeRules(next); };
   const handleMockRulesChange = (rules: MockRule[]) => { void persistSettings({ mockRules: rules }); };
 
   const makeLiveSnapshot = useCallback(
@@ -347,10 +354,10 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
     onJumpToFlowDiff: () => { changeTab('vault'); setJumpToDiffSeq((n) => n + 1); },
     onCaptureBaseline: handleCaptureBaseline, toggleAutoRefresh, toggleMaskSecrets, toggleTheme, toggleLocale,
     onToggleProtectDomain: handleToggleProtectDomain, onToggleAutoAttachDomain: handleToggleAutoAttachDomain,
-    hideFabTemporarily, onHardResetOrigin: handleHardResetOrigin,
+    hideFabTemporarily, onToggleFabHiddenDomain: displayMode === 'overlay' ? handleToggleFabHiddenDomain : undefined, onHardResetOrigin: handleHardResetOrigin,
     onSearchCookie: (name) => { changeTab('cookies'); setSearchQuery(name); },
     handleCopy, notify,
-  }), [tabDefs, cookies, localEntries, sessionEntries, ctx, theme, locale, maskSecrets, autoRefresh, flowBaseline, displayMode, autoAttachDomains, adapter.capabilities.canHookPage, adapter.capabilities.runtime]);
+  }), [tabDefs, cookies, localEntries, sessionEntries, ctx, theme, locale, maskSecrets, autoRefresh, flowBaseline, displayMode, autoAttachDomains, fabHiddenDomains, adapter.capabilities.canHookPage, adapter.capabilities.runtime]);
 
   const { panelClasses, panelStyle } = computePanelLayout(displayMode, dock, sheetHeightVh, rightDockWidth, winPos);
   const startResize = (dir: ResizeDir) => (e: PointerEvent) =>
@@ -359,21 +366,32 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
   return (
     <div ref={rootRef} class="copi-root" data-theme={theme}>
       {displayMode === 'overlay' && !open && !fabHidden && (
-        <button
-          type="button" class="copi-fab" style={{ left: `${fabPos.x}px`, top: `${fabPos.y}px` }}
-          onPointerDown={(e) => beginFabDrag(e, fabPos, setFabPos, () => { setOpen(true); refreshData(); }, (s) => void persistSettings({ fabPos: s }))}
-          title="Open Copi (Cookie Pookie) - Alt+Shift+C"
-        >
-          <CookieLogoIcon size={28} />
-          {cookies.length > 0 && <span class="copi-fab-badge">{cookies.length}</span>}
-        </button>
+        <div class="copi-fab-wrap" style={{ left: `${fabPos.x}px`, top: `${fabPos.y}px` }}>
+          <button
+            type="button" class="copi-fab"
+            onPointerDown={(e) => beginFabDrag(e, fabPos, setFabPos, () => { setOpen(true); refreshData(); }, (s) => void persistSettings({ fabPos: s }))}
+            title="Open Copi (Cookie Pookie) - Alt+Shift+C"
+          >
+            <CookieLogoIcon size={28} />
+            {cookies.length > 0 && <span class="copi-fab-badge">{cookies.length}</span>}
+          </button>
+          <button
+            type="button" class="copi-fab-close"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => { e.stopPropagation(); hideFabTemporarily(); }}
+            title="Close floating icon (Reload, 3-finger tap, or Alt+Shift+C to reopen)"
+            aria-label="Close floating icon"
+          >
+            <CloseIcon size={11} />
+          </button>
+        </div>
       )}
 
       {open && !hiddenForPicker && (
         <div class={panelClasses} style={panelStyle}>
           <AppHeader
             adapter={adapter} displayMode={displayMode} isPopup={isPopup} dock={dock} theme={theme} locale={locale}
-            maskSecrets={maskSecrets} autoRefresh={autoRefresh} sheetHeightVh={sheetHeightVh} activeTab={activeTab} tabDefs={tabDefs}
+            maskSecrets={maskSecrets} autoRefresh={autoRefresh} sheetHeightVh={sheetHeightVh} activeTab={activeTab} tabDefs={tabDefs} updateInfo={updateInfo}
             onSheetDragStart={(e) => beginSheetDrag(e, setSheetHeightVh, setOpen, (vh) => void persistSettings({ sheetHeightVh: vh }))}
             onWindowDragStart={(e) => beginWindowDrag(e, displayMode, dock, winPos, setWinPos, (latest) => void persistSettings({ winPos: latest }))}
             onOpenCommandPalette={() => setCmdOpen(true)} onToggleMaskSecrets={toggleMaskSecrets} onToggleAutoRefresh={toggleAutoRefresh}
@@ -419,7 +437,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
               />
             )}
             {activeTab === 'network' && (
-              <NetworkTab dict={dict} entries={networkEntries} wsFrames={wsFrames} mockRules={mockRules} canHookPage={adapter.capabilities.canHookPage} currentUrl={ctx.url} searchQuery={searchQuery} onMockRulesChange={handleMockRulesChange} onNotify={notify} onCopy={handleCopy} />
+              <NetworkTab adapter={adapter} selectedTabId={selectedTabId} dict={dict} entries={networkEntries} wsFrames={wsFrames} mockRules={mockRules} canHookPage={adapter.capabilities.canHookPage} currentUrl={ctx.url} searchQuery={searchQuery} onRefreshCookies={() => refreshData()} onMockRulesChange={handleMockRulesChange} onNotify={notify} onCopy={handleCopy} />
             )}
             {activeTab === 'console' && (
               <ConsoleTab dict={dict} entries={consoleEntries} canHookPage={adapter.capabilities.canHookPage} onCopy={handleCopy} onNotify={notify} />
@@ -429,10 +447,12 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
                 adapter={adapter} dict={dict} canHookPage={adapter.capabilities.canHookPage} currentDomain={ctx.domain}
                 snippets={snippets} cookies={cookies} localEntries={localEntries} sessionEntries={sessionEntries}
                 networkEntries={networkEntries} consoleEntries={consoleEntries} freezeRules={freezeRules}
-                mockRules={mockRules} autoAttachDomains={autoAttachDomains} maskSecrets={maskSecrets}
+                mockRules={mockRules} autoAttachDomains={autoAttachDomains} maskSecrets={maskSecrets} updateInfo={updateInfo} onUpdateInfoChange={setUpdateInfo}
                 onSaveSnippets={handleSaveSnippets} onToggleAutoAttachDomain={handleToggleAutoAttachDomain}
                 onRestoreBackup={handleRestoreBackup} onHardResetOrigin={handleHardResetOrigin}
-                onHidePanelForPicker={setHiddenForPicker} onNotify={notify} onCopy={handleCopy}
+                onHidePanelForPicker={setHiddenForPicker} onHideFab={displayMode === 'overlay' ? hideFabTemporarily : undefined}
+                fabHiddenDomains={fabHiddenDomains} onToggleFabHiddenDomain={displayMode === 'overlay' ? handleToggleFabHiddenDomain : undefined}
+                onNotify={notify} onCopy={handleCopy}
               />
             )}
           </div>

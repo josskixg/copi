@@ -1,5 +1,7 @@
 import { domainMatchesScope, mergeCookieLists, stripLeadingDot } from '../core/cookie-utils';
 import { DEFAULT_SNIPPETS } from '../core/page-utils';
+import { fetchLatestReleaseInfo, UPDATE_CHECK_TTL_MS } from '../core/update-check';
+import { clearWebRequests, getWebRequests, installWebRequestCapture, setWebRequestPaused } from './ext-webrequest';
 import type {
   CookieItem,
   CookieMutationInput,
@@ -17,7 +19,10 @@ const STORAGE_KEYS = {
   freezeRules: 'copi_freeze_rules_v1',
   settings: 'copi_settings_v1',
   snippets: 'copi_snippets_v1',
+  updateCache: 'copi_update_cache_v1',
 } as const;
+
+installWebRequestCapture();
 
 const restoringCookies = new Set<string>();
 
@@ -424,6 +429,33 @@ async function handleRpc(
       if (!tab?.id) throw new Error('Buka halaman web HTTP/HTTPS terlebih dahulu untuk In-Page Overlay.');
       await sendToTab(tab.id, { type: 'COPI_CONTENT_TOGGLE_OVERLAY' });
       return true;
+    }
+
+    case 'COPI_GET_WEBREQUESTS': {
+      const tabId = typeof payload.tabId === 'number' ? payload.tabId : undefined;
+      return getWebRequests(tabId);
+    }
+
+    case 'COPI_CLEAR_WEBREQUESTS': {
+      const tabId = typeof payload.tabId === 'number' ? payload.tabId : undefined;
+      clearWebRequests(tabId);
+      return true;
+    }
+
+    case 'COPI_SET_WEBREQUEST_PAUSED':
+      return setWebRequestPaused(Boolean(payload.paused));
+
+    case 'COPI_CHECK_UPDATE': {
+      const force = Boolean(payload.force);
+      if (!force) {
+        const cached = await readStorage<{ checkedAt?: number } | null>(STORAGE_KEYS.updateCache, null);
+        if (cached && typeof cached.checkedAt === 'number' && Date.now() - cached.checkedAt < UPDATE_CHECK_TTL_MS) {
+          return cached;
+        }
+      }
+      const result = await fetchLatestReleaseInfo();
+      await writeStorage(STORAGE_KEYS.updateCache, result);
+      return result;
     }
 
     default:

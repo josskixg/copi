@@ -9,11 +9,15 @@ import {
   buildDiagnosticReport, buildSettingsBackup, downloadTextFile, formatBytes,
   gatherEnvironmentInfo, isPageUnlocked, parseSettingsBackup, togglePageUnlocker, unregisterAllServiceWorkers,
 } from '../../core/page-utils';
+import { fetchLatestReleaseInfo, RELEASES_PAGE_URL } from '../../core/update-check';
 import type {
   ConsoleEntry, CookieItem, EnvironmentInfo, FreezeRule, MockRule,
-  NetworkEntry, PickedElementInfo, SnippetItem, StorageEntry,
+  NetworkEntry, PickedElementInfo, SnippetItem, StorageEntry, UpdateCheckResult,
 } from '../../types';
-import { CheckIcon, CopyIcon, PlusIcon, RefreshIcon, TrashIcon } from '../icons';
+import { COPI_VERSION } from '../../version';
+import { CheckIcon, CloseIcon, CopyIcon, PlusIcon, RefreshIcon, TrashIcon } from '../icons';
+import { M3ActionMenu } from './M3Menu';
+import { resetDismissedNotices } from './NoticeBanner';
 import { type SnippetDraft, SnippetsPane } from './SnippetsPane';
 
 interface ToolsTabProps {
@@ -30,12 +34,17 @@ interface ToolsTabProps {
   freezeRules?: FreezeRule[];
   mockRules?: MockRule[];
   autoAttachDomains?: string[];
+  fabHiddenDomains?: string[];
   maskSecrets?: boolean;
+  updateInfo?: UpdateCheckResult | null;
+  onUpdateInfoChange?: (info: UpdateCheckResult) => void;
   onSaveSnippets: (snippets: SnippetItem[]) => Promise<void>;
   onToggleAutoAttachDomain?: (domain: string) => Promise<void>;
+  onToggleFabHiddenDomain?: (domain: string) => Promise<void>;
   onRestoreBackup?: (raw: string) => Promise<void>;
   onHardResetOrigin: () => Promise<void>;
   onHidePanelForPicker: (hide: boolean) => void;
+  onHideFab?: () => void;
   onNotify: (msg: string) => void;
   onCopy: (text: string, label?: string) => void;
 }
@@ -45,9 +54,9 @@ type ToolSubTab = 'elements' | 'snippets' | 'info';
 export function ToolsTab({
   adapter, dict, canHookPage, currentDomain, snippets,
   cookies = [], localEntries = [], sessionEntries = [], networkEntries = [], consoleEntries = [],
-  freezeRules = [], mockRules = [], autoAttachDomains = [], maskSecrets = false,
-  onSaveSnippets, onToggleAutoAttachDomain, onRestoreBackup, onHardResetOrigin,
-  onHidePanelForPicker, onNotify, onCopy,
+  freezeRules = [], mockRules = [], autoAttachDomains = [], fabHiddenDomains = [], maskSecrets = false, updateInfo, onUpdateInfoChange,
+  onSaveSnippets, onToggleAutoAttachDomain, onToggleFabHiddenDomain, onRestoreBackup, onHardResetOrigin,
+  onHidePanelForPicker, onHideFab, onNotify, onCopy,
 }: ToolsTabProps): JSX.Element {
   const [subTab, setSubTab] = useState<ToolSubTab>('elements');
   const settingsFileRef = useRef<HTMLInputElement | null>(null);
@@ -55,7 +64,21 @@ export function ToolsTab({
   const [picked, setPicked] = useState<PickedElementInfo | null>(null);
   const [editingSnippet, setEditingSnippet] = useState<SnippetDraft | null>(null);
   const [envInfo, setEnvInfo] = useState<EnvironmentInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [unlocked, setUnlocked] = useState<boolean>(() => isPageUnlocked());
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    try {
+      const res = adapter.checkForUpdate ? await adapter.checkForUpdate(true) : await fetchLatestReleaseInfo();
+      onUpdateInfoChange?.(res);
+      if (res.error) onNotify(`Update check failed: ${res.error}`);
+      else if (res.hasUpdate) onNotify(`Update available: v${res.latestVersion}!`);
+      else onNotify(`Copi v${COPI_VERSION} is up to date.`);
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   useEffect(() => {
     if (subTab === 'info') gatherEnvironmentInfo().then(setEnvInfo).catch(() => {});
@@ -244,6 +267,29 @@ export function ToolsTab({
                     </button>
                   );
                 })()}
+                {onHideFab && (
+                  <button type="button" class="copi-btn sm" onClick={onHideFab}>
+                    Hide Floating Icon
+                  </button>
+                )}
+                {onToggleFabHiddenDomain && currentDomain && currentDomain !== '*' && (() => {
+                  const clean = currentDomain.replace(/^\./, '').toLowerCase();
+                  const isBlocked = fabHiddenDomains.some((d) => d.toLowerCase() === clean);
+                  return (
+                    <button type="button" class={`copi-btn sm ${isBlocked ? 'primary' : ''}`} onClick={() => onToggleFabHiddenDomain(currentDomain)}>
+                      {isBlocked ? `Unhide Icon on ${clean}` : `Hide Icon on ${clean}`}
+                    </button>
+                  );
+                })()}
+                <button
+                  type="button" class="copi-btn sm"
+                  onClick={() => {
+                    resetDismissedNotices();
+                    onNotify('All hidden notices restored.');
+                  }}
+                >
+                  Restore Hidden Notices
+                </button>
                 <button
                   type="button" class="copi-btn danger"
                   onClick={async () => {
@@ -258,17 +304,67 @@ export function ToolsTab({
               <p style={{ margin: '8px 0 0', fontSize: '11.5px', color: 'var(--md-on-surface-muted)' }}>
                 Runtime: {adapter.capabilities.label}
               </p>
+              {onToggleFabHiddenDomain && fabHiddenDomains.length > 0 && (
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center', marginTop: '8px' }}>
+                  <span style={{ fontSize: '11px', color: 'var(--md-on-surface-muted)' }}>Icon hidden on:</span>
+                  {fabHiddenDomains.map((dom) => (
+                    <button
+                      key={dom}
+                      type="button"
+                      class="copi-btn sm"
+                      title={`Re-enable floating icon on ${dom}`}
+                      aria-label={`Unhide icon on ${dom}`}
+                      onClick={() => onToggleFabHiddenDomain(dom)}
+                      style={{ minHeight: '24px', padding: '0 8px', fontSize: '11px' }}
+                    >
+                      {dom} <CloseIcon size={11} />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div class="copi-card">
+              <div class="copi-card-title">
+                <span>Copi v{COPI_VERSION} &amp; Updates</span>
+                {updateInfo?.hasUpdate && <span class="copi-badge amber">v{updateInfo.latestVersion} available</span>}
+              </div>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                <button type="button" class="copi-btn sm" disabled={checkingUpdate} onClick={() => void handleCheckUpdate()}>
+                  {checkingUpdate ? 'Checking...' : 'Check for Updates'}
+                </button>
+                <a
+                  class={`copi-btn sm ${updateInfo?.hasUpdate ? 'primary' : ''}`}
+                  href={updateInfo?.releaseUrl || RELEASES_PAGE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ textDecoration: 'none' }}
+                >
+                  {updateInfo?.hasUpdate ? `Download v${updateInfo.latestVersion}` : 'Open Releases'}
+                </a>
+              </div>
+              {updateInfo && (
+                <p style={{ margin: '8px 0 0', fontSize: '11.5px', color: 'var(--md-on-surface-muted)' }}>
+                  {updateInfo.error
+                    ? `Last check error: ${updateInfo.error}`
+                    : updateInfo.hasUpdate
+                      ? `New release v${updateInfo.latestVersion} ready (installed v${updateInfo.currentVersion}).`
+                      : `Up to date on v${COPI_VERSION} (checked ${new Date(updateInfo.checkedAt).toLocaleTimeString()}).`}
+                </p>
+              )}
             </div>
 
             <div class="copi-card">
               <div class="copi-card-title"><span>Diagnostic Report &amp; Settings Backup</span></div>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                <button type="button" class="copi-btn primary sm" onClick={() => handleDownloadReport('md')}>
-                  Report (.md)
-                </button>
-                <button type="button" class="copi-btn sm" onClick={() => handleDownloadReport('json')}>
-                  Report (.json)
-                </button>
+                <M3ActionMenu
+                  label="Download Report"
+                  ariaLabel="Download diagnostic report"
+                  items={[
+                    { id: 'md', label: 'Markdown report', hint: '.md', onSelect: () => handleDownloadReport('md') },
+                    { id: 'json', label: 'JSON report', hint: '.json', onSelect: () => handleDownloadReport('json') },
+                  ]}
+                />
                 <button
                   type="button" class="copi-btn sm"
                   onClick={async () => {

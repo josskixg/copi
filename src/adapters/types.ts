@@ -8,10 +8,12 @@ import type {
   FreezeRule,
   IndexedDbInfo,
   IndexedDbRecord,
+  RawWebRequestEntry,
   SessionProfile,
   SnippetItem,
   StorageEntry,
   TabTarget,
+  UpdateCheckResult,
 } from '../types';
 
 export interface RuntimeContextInfo {
@@ -74,4 +76,8 @@ export interface CopiAdapter {
 
   openDashboard?: () => Promise<void>;
   togglePageOverlay?: () => Promise<void>;
+  getWebRequests?: (tabId?: number) => Promise<{ entries: RawWebRequestEntry[]; paused: boolean }>;
+  clearWebRequests?: (tabId?: number) => Promise<void>;
+  setWebRequestPaused?: (paused: boolean) => Promise<boolean>;
+  checkForUpdate?: (force?: boolean) => Promise<UpdateCheckResult>;
 }

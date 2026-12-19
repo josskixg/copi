@@ -1,6 +1,7 @@
 import type { JSX } from 'preact';
 import type { I18nDict } from '../../core/i18n';
 import type { CookieItem, CookieMutationInput, SameSiteMode } from '../../types';
+import { M3Select } from './M3Menu';
 
 export type CookieDraft = CookieMutationInput;
 
@@ -163,16 +164,18 @@ export function CookieEditorForm({
         </label>
         <label class="copi-field">
           <span class="copi-label">SameSite</span>
-          <select
-            class="copi-select"
+          <M3Select
             value={draft.sameSite ?? 'unspecified'}
-            onChange={(e) => onDraftChange({ ...draft, sameSite: (e.target as HTMLSelectElement).value as SameSiteMode })}
-          >
-            <option value="unspecified">Unspecified</option>
-            <option value="lax">Lax</option>
-            <option value="strict">Strict</option>
-            <option value="no_restriction">None (Secure)</option>
-          </select>
+            options={[
+              { value: 'unspecified', label: 'Unspecified' },
+              { value: 'lax', label: 'Lax' },
+              { value: 'strict', label: 'Strict' },
+              { value: 'no_restriction', label: 'None (Secure)' },
+            ]}
+            onChange={(val) => onDraftChange({ ...draft, sameSite: val as SameSiteMode })}
+            ariaLabel="SameSite mode"
+            style={{ width: '100%' }}
+          />
         </label>
         <label class="copi-field full">
           <span class="copi-label">Expires in (hours, empty for Session cookie)</span>

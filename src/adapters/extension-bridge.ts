@@ -9,10 +9,12 @@ import type {
   FreezeRule,
   IndexedDbInfo,
   IndexedDbRecord,
+  RawWebRequestEntry,
   SessionProfile,
   SnippetItem,
   StorageEntry,
   TabTarget,
+  UpdateCheckResult,
 } from '../types';
 import { type CopiAdapter, DEFAULT_COPI_SETTINGS, type RuntimeContextInfo } from './types';
 import { WebAdapter } from './web-adapter';
@@ -256,5 +258,21 @@ export class ExtensionBridgeAdapter implements CopiAdapter {
 
   async togglePageOverlay(): Promise<void> {
     await sendBg('COPI_TOGGLE_ACTIVE_OVERLAY');
+  }
+
+  async getWebRequests(tabId?: number): Promise<{ entries: RawWebRequestEntry[]; paused: boolean }> {
+    return sendBg<{ entries: RawWebRequestEntry[]; paused: boolean }>('COPI_GET_WEBREQUESTS', { tabId });
+  }
+
+  async clearWebRequests(tabId?: number): Promise<void> {
+    await sendBg('COPI_CLEAR_WEBREQUESTS', { tabId });
+  }
+
+  async setWebRequestPaused(paused: boolean): Promise<boolean> {
+    return sendBg<boolean>('COPI_SET_WEBREQUEST_PAUSED', { paused });
+  }
+
+  async checkForUpdate(force = false): Promise<UpdateCheckResult> {
+    return sendBg<UpdateCheckResult>('COPI_CHECK_UPDATE', { force });
   }
 }

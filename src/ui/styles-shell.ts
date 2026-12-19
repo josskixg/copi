@@ -162,11 +162,16 @@ export const COPI_STYLES_SHELL = /* css */ `
 }
 
 /* M3 Extended / Standard FAB */
-.copi-fab {
+.copi-fab-wrap {
   position: fixed;
   z-index: 2147483646;
   width: 56px;
   height: 56px;
+}
+.copi-fab {
+  position: relative;
+  width: 100%;
+  height: 100%;
   border-radius: var(--shape-lg);
   border: 1px solid transparent;
   background: var(--md-primary-container);
@@ -191,10 +196,37 @@ export const COPI_STYLES_SHELL = /* css */ `
   cursor: grabbing;
   transform: scale(0.95);
 }
+.copi-fab-close {
+  position: absolute;
+  top: -7px;
+  left: -7px;
+  z-index: 1;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: var(--shape-full);
+  border: 1px solid var(--md-outline-variant);
+  background: var(--md-surface-container-highest);
+  color: var(--md-on-surface);
+  box-shadow: var(--md-elevation-1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) {
+  .copi-fab-close:hover {
+    background: var(--md-error-container);
+    color: var(--md-on-error-container);
+  }
+}
 .copi-fab-badge {
   position: absolute;
   top: -4px;
   right: -4px;
+  pointer-events: none;
   min-width: 20px;
   height: 20px;
   padding: 0 6px;

@@ -1,5 +1,6 @@
 import type { JSX } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
+import type { CopiAdapter } from '../../adapters/types';
 import { parseCurlCommand } from '../../core/formats';
 import type { I18nDict } from '../../core/i18n';
 import { buildCurlFromNetwork, buildFetchFromNetwork, buildHarLog, buildPythonFromNetwork, sharedNetworkHook } from '../../core/network';
@@ -7,10 +8,14 @@ import { downloadTextFile } from '../../core/page-utils';
 import type { MockRule, NetworkEntry, WebSocketFrame } from '../../types';
 import { CopyIcon, DotIcon, RefreshIcon, TrashIcon } from '../icons';
 import { DetailBar, type DetailPaneMode, initialDetailMode } from './DetailBar';
+import { M3ActionMenu, M3Select } from './M3Menu';
 import { NetworkMocksPane } from './NetworkMocksPane';
 import { ValueInspector } from './ValueInspector';
+import { WebRequestPane } from './WebRequestPane';
 
 interface NetworkTabProps {
+  adapter: CopiAdapter;
+  selectedTabId?: number;
   dict: I18nDict;
   entries: NetworkEntry[];
   wsFrames: WebSocketFrame[];
@@ -18,12 +23,13 @@ interface NetworkTabProps {
   canHookPage: boolean;
   currentUrl?: string;
   searchQuery: string;
+  onRefreshCookies?: () => Promise<void>;
   onMockRulesChange?: (rules: MockRule[]) => void;
   onNotify: (msg: string) => void;
   onCopy: (text: string, label?: string) => void;
 }
 
-type NetSubTab = 'http' | 'ws' | 'mocks';
+type NetSubTab = 'http' | 'raw' | 'ws' | 'mocks';
 type NetFilter = 'all' | 'GET' | 'POST' | 'err' | 'slow' | 'fetch' | 'xhr' | 'beacon' | 'opaque';
 
 function statusBadgeMeta(e: NetworkEntry): { cls: string; text: string } {
@@ -37,9 +43,10 @@ function statusBadgeMeta(e: NetworkEntry): { cls: string; text: string } {
 }
 
 export function NetworkTab({
-  dict, entries, wsFrames, mockRules, canHookPage, currentUrl, searchQuery, onMockRulesChange, onNotify, onCopy,
+  adapter, selectedTabId, dict, entries, wsFrames, mockRules, canHookPage, currentUrl, searchQuery,
+  onRefreshCookies, onMockRulesChange, onNotify, onCopy,
 }: NetworkTabProps): JSX.Element {
-  const [subTab, setSubTab] = useState<NetSubTab>('http');
+  const [subTab, setSubTab] = useState<NetSubTab>(() => (!canHookPage && adapter.getWebRequests ? 'raw' : 'http'));
   const [filter, setFilter] = useState<NetFilter>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [replaying, setReplaying] = useState(false);
@@ -135,6 +142,9 @@ export function NetworkTab({
           <button type="button" class={`copi-subtab ${subTab === 'http' ? 'active' : ''}`} onClick={() => setSubTab('http')}>
             HTTP ({entries.length})
           </button>
+          <button type="button" class={`copi-subtab ${subTab === 'raw' ? 'active' : ''}`} onClick={() => setSubTab('raw')}>
+            Raw (MV3)
+          </button>
           <button type="button" class={`copi-subtab ${subTab === 'ws' ? 'active' : ''}`} onClick={() => setSubTab('ws')}>
             WebSocket ({wsFrames.length})
           </button>
@@ -181,21 +191,24 @@ export function NetworkTab({
               >
                 Paste cURL
               </button>
-              <button
-                type="button" class="copi-btn sm" disabled={entries.length === 0}
-                onClick={() => {
-                  downloadTextFile(`copi-network-${Date.now()}.har`, buildHarLog(entries, currentUrl), 'application/json');
-                  onNotify(`Exported ${entries.length} request(s) as .har`);
-                }}
-              >
-                .har
-              </button>
-              <button
-                type="button" class="copi-btn sm" disabled={entries.length === 0 && wsFrames.length === 0}
-                onClick={() => onCopy(sharedNetworkHook.exportJson(), 'Network JSON copied')}
-              >
-                <CopyIcon /> {dict.exportBtn}
-              </button>
+              <M3ActionMenu
+                label={dict.exportBtn}
+                ariaLabel="Network export menu"
+                disabled={entries.length === 0 && wsFrames.length === 0}
+                items={[
+                  { id: 'copy', label: 'Copy JSON log', onSelect: () => onCopy(sharedNetworkHook.exportJson(), 'Network JSON copied') },
+                  {
+                    id: 'har',
+                    label: 'Download HAR 1.2',
+                    hint: '.har',
+                    disabled: entries.length === 0,
+                    onSelect: () => {
+                      downloadTextFile(`copi-network-${Date.now()}.har`, buildHarLog(entries, currentUrl), 'application/json');
+                      onNotify(`Exported ${entries.length} request(s) as .har`);
+                    },
+                  },
+                ]}
+              />
               <button
                 type="button" class="copi-btn danger sm"
                 disabled={subTab === 'ws' ? wsFrames.length === 0 : entries.length === 0}
@@ -290,11 +303,13 @@ export function NetworkTab({
                   <div class="copi-form-grid">
                     <label class="copi-field">
                       <span class="copi-label">Method</span>
-                      <select class="copi-select" value={editReq.method} onChange={(e) => setEditReq({ ...editReq, method: (e.target as HTMLSelectElement).value })}>
-                        {['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'].map((m) => (
-                          <option key={m} value={m}>{m}</option>
-                        ))}
-                      </select>
+                      <M3Select
+                        value={editReq.method}
+                        options={['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'].map((m) => ({ value: m, label: m }))}
+                        onChange={(val) => setEditReq({ ...editReq, method: val })}
+                        ariaLabel="Replay HTTP method"
+                        style={{ width: '100%' }}
+                      />
                     </label>
                     <label class="copi-field full">
                       <span class="copi-label">URL</span>
@@ -399,7 +414,18 @@ export function NetworkTab({
         </div>
       )}
 
-      {subTab !== 'http' && (
+      {subTab === 'raw' && (
+        <WebRequestPane
+          adapter={adapter}
+          selectedTabId={selectedTabId}
+          searchQuery={searchQuery}
+          onRefreshCookies={onRefreshCookies}
+          onNotify={onNotify}
+          onCopy={onCopy}
+        />
+      )}
+
+      {(subTab === 'ws' || subTab === 'mocks') && (
         <NetworkMocksPane
           mode={subTab}
           dict={dict}

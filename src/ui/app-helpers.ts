@@ -159,6 +159,28 @@ export function toggleNormalizedDomain(list: string[], domain: string): { clean:
   return { clean, exists, next: exists ? list.filter((p) => p.toLowerCase() !== clean) : [...list, clean] };
 }
 
+export function isDomainInList(list: readonly string[] | undefined, domain: string): boolean {
+  if (!list || list.length === 0) return false;
+  const clean = domain.replace(/^\./, '').toLowerCase();
+  if (!clean || clean === '*') return false;
+  return list.some((item) => {
+    const entry = item.replace(/^\./, '').toLowerCase();
+    return entry !== '' && (clean === entry || clean.endsWith(`.${entry}`));
+  });
+}
+
+export function readCachedFabHidden(hostname?: string): boolean {
+  try {
+    const host = hostname ?? (typeof location !== 'undefined' ? location.hostname : '');
+    const raw = window.localStorage.getItem('__copi_settings_v1__');
+    if (!raw || !host) return false;
+    const parsed = JSON.parse(raw) as { fabHiddenDomains?: string[] };
+    return isDomainInList(parsed.fabHiddenDomains, host);
+  } catch {
+    return false;
+  }
+}
+
 export function computePanelLayout(
   displayMode: 'overlay' | 'full', dock: DockMode, sheetHeightVh: number, rightDockWidth: number, winPos: WinBox,
 ): { panelClasses: string; panelStyle: JSX.CSSProperties | undefined } {
@@ -300,7 +322,7 @@ export interface BuildAppCommandsParams {
   toggleAutoRefresh: () => void; toggleMaskSecrets: () => void;
   toggleTheme: () => void; toggleLocale: () => void;
   onToggleProtectDomain: (domain: string) => void; onToggleAutoAttachDomain: (domain: string) => void;
-  hideFabTemporarily: () => void; onHardResetOrigin: () => void;
+  hideFabTemporarily: () => void; onToggleFabHiddenDomain?: (domain: string) => void; onHardResetOrigin: () => void;
   onSearchCookie: (name: string) => void;
   handleCopy: (text: string, label?: string) => Promise<void>; notify: (msg: string) => void;
 }
@@ -332,6 +354,9 @@ export function buildAppCommands(p: BuildAppCommandsParams): CommandItem[] {
   }
   if (p.displayMode === 'overlay') {
     list.push({ id: 'act-hide-fab', group: 'View', label: 'Hide Floating Button (3-finger tap / Alt+Shift+C to restore)', run: () => p.hideFabTemporarily() });
+    if (p.onToggleFabHiddenDomain && p.ctx.domain && p.ctx.domain !== '*') {
+      list.push({ id: 'act-hide-fab-domain', group: 'View', label: `Toggle Always Hide Icon on ${p.ctx.domain}`, run: () => p.onToggleFabHiddenDomain!(p.ctx.domain) });
+    }
   }
   if (p.capabilities.canHookPage) {
     list.push({ id: 'act-unlock', group: 'Tools', label: 'Toggle Copy & Right-Click Unlocker', run: () => p.notify(togglePageUnlocker() ? 'Copy & right-click unlocked.' : 'Unlocker disabled.') });

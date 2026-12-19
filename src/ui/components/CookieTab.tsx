@@ -2,6 +2,7 @@ import type { JSX } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import type { CopiAdapter } from '../../adapters/types';
 import { auditCookies } from '../../core/audit';
+import { isAuthCookieName } from '../../core/cookie-utils';
 import { decodeShareString, inspectShareString } from '../../core/crypto';
 import { decodeJwt, maskSecretValue } from '../../core/decoders';
 import { exportEditThisCookieJson, exportSetCookieHeaders, parseImportText } from '../../core/formats';
@@ -110,6 +111,7 @@ export function CookieTab({
   }, [filtered, selectedKey]);
 
   const checkedCookies = useMemo(() => cookies.filter((c) => checkedIds.has(cookieId(c))), [cookies, checkedIds]);
+  const authOrPinnedCookies = useMemo(() => filtered.filter((c) => isCookiePinned(c) || isAuthCookieName(c.name)), [filtered, pinnedCookies]);
 
   const toggleChecked = (id: string) => {
     setCheckedIds((prev) => {
@@ -285,12 +287,14 @@ export function CookieTab({
         dict={dict} capabilities={adapter.capabilities} canClearUnprotected={Boolean(adapter.clearUnprotectedCookies)}
         domains={domains} selectedDomain={selectedDomain} activeDom={activeDom} searchQuery={searchQuery}
         sortBy={sortBy} filter={filter} auditIssueCount={auditReport.issues.length}
-        totalCount={cookies.length} filtered={filtered} checkedCookies={checkedCookies}
+        totalCount={cookies.length} filtered={filtered} authOrPinnedCookies={authOrPinnedCookies} checkedCookies={checkedCookies}
         isDomProtected={isDomProtected} busy={busy}
         onDomainChange={onDomainChange} onSearchChange={onSearchChange} onSortChange={setSortBy} onFilterChange={setFilter}
         onRefresh={() => onRefresh()} onStartNew={() => openEditor(null, createNewCookieDraft(activeDom))}
         onToggleProtectDomain={() => onToggleProtectDomain(activeDom)}
-        onClearDomain={handleClearDomain} onClearExpired={handleClearExpired} onClearUnprotected={handleClearUnprotected}
+        onClearDomain={handleClearDomain} onClearExpired={handleClearExpired}
+        onExtendVisible30d={() => handleExtendExpiry(filtered, 30)}
+        onClearUnprotected={handleClearUnprotected}
         onQuickImport={handleQuickImport}
         onBulkExtend30d={() => handleExtendExpiry(checkedCookies, 30)}
         onBulkFlags={(patch, label) => handleBulkFlags(checkedCookies, patch, label)}
