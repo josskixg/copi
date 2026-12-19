@@ -1,3 +1,4 @@
+import { domainMatchesScope, mergeCookieLists, stripLeadingDot } from '../core/cookie-utils';
 import { DEFAULT_SNIPPETS } from '../core/page-utils';
 import type {
   CookieItem,
@@ -21,6 +22,7 @@ const STORAGE_KEYS = {
 const restoringCookies = new Set<string>();
 
 function mapChromeCookie(c: chrome.cookies.Cookie): CookieItem {
+  const pk = (c as unknown as { partitionKey?: { topLevelSite?: string } }).partitionKey;
   return {
     name: c.name,
     value: c.value,
@@ -33,11 +35,46 @@ function mapChromeCookie(c: chrome.cookies.Cookie): CookieItem {
     hostOnly: c.hostOnly,
     session: c.session,
     storeId: c.storeId,
+    partitionKey: pk?.topLevelSite,
   };
 }
 
 function normalizeDomain(domain: string): string {
-  return domain.replace(/^\./, '').toLowerCase();
+  return stripLeadingDot(domain);
+}
+
+async function queryStoreCookies(storeId?: string): Promise<CookieItem[]> {
+  const baseDetails = storeId ? { storeId } : {};
+  const primary = await chrome.cookies.getAll(baseDetails).then((arr) => arr.map(mapChromeCookie)).catch(() => []);
+  // Also query CHIPS / partitioned cookies (Chromium 118+ requires partitionKey: {})
+  let partitioned: CookieItem[] = [];
+  try {
+    const detailsWithPartition = { ...baseDetails, partitionKey: {} } as chrome.cookies.GetAllDetails;
+    partitioned = (await chrome.cookies.getAll(detailsWithPartition)).map(mapChromeCookie);
+  } catch {
+    // Older browsers without CHIPS partitionKey support ignore safely
+  }
+  return mergeCookieLists(primary, partitioned);
+}
+
+async function getAllCookiesAcrossStores(domainFilter?: string): Promise<CookieItem[]> {
+  let storeIds: string[] = [];
+  try {
+    const stores = await chrome.cookies.getAllCookieStores();
+    storeIds = stores.map((s) => s.id).filter(Boolean);
+  } catch {
+    storeIds = [];
+  }
+  let merged: CookieItem[] = [];
+  if (storeIds.length === 0) {
+    merged = await queryStoreCookies();
+  } else {
+    for (const id of storeIds) {
+      merged = mergeCookieLists(merged, await queryStoreCookies(id));
+    }
+  }
+  if (!domainFilter || domainFilter === '*') return merged;
+  return merged.filter((c) => domainMatchesScope(c.domain, domainFilter, true));
 }
 
 function buildCookieUrl(domain: string, path = '/', secure = true): string {
@@ -58,18 +95,17 @@ function isDomainProtected(domain: string, protectedList: string[]): boolean {
 }
 
 async function removeCookiesMatching(domainFilter: string, protectedDomains: string[]): Promise<number> {
-  const list =
-    !domainFilter || domainFilter === '*'
-      ? await chrome.cookies.getAll({})
-      : await chrome.cookies.getAll({ domain: domainFilter });
+  const list = await getAllCookiesAcrossStores(domainFilter);
   let removed = 0;
   for (const c of list) {
     if (isDomainProtected(c.domain, protectedDomains)) continue;
-    await chrome.cookies.remove({
+    const removeDetails = {
       url: buildCookieUrl(c.domain, c.path, c.secure),
       name: c.name,
       storeId: c.storeId,
-    });
+      ...(c.partitionKey ? { partitionKey: { topLevelSite: c.partitionKey } } : {}),
+    } as chrome.cookies.CookieDetails;
+    await chrome.cookies.remove(removeDetails);
     removed++;
   }
   return removed;
@@ -117,7 +153,7 @@ async function updateActionBadge(tabId?: number): Promise<void> {
       return;
     }
     const host = new URL(tab.url).hostname;
-    const list = await chrome.cookies.getAll({ domain: host });
+    const list = await getAllCookiesAcrossStores(host);
     chrome.action.setBadgeText({ tabId: tab.id, text: list.length > 0 ? String(list.length) : '' });
     chrome.action.setBadgeBackgroundColor({ tabId: tab.id, color: '#8b5000' });
   } catch {
@@ -221,10 +257,10 @@ async function handleRpc(
     }
 
     case 'COPI_LIST_DOMAINS': {
-      const all = await chrome.cookies.getAll({});
+      const all = await getAllCookiesAcrossStores('*');
       const map = new Map<string, DomainSummary>();
       for (const c of all) {
-        const dom = c.domain.replace(/^\./, '') || 'localhost';
+        const dom = normalizeDomain(c.domain) || 'localhost';
         const cur = map.get(dom) ?? { domain: dom, count: 0, httpOnlyCount: 0 };
         cur.count++;
         if (c.httpOnly) cur.httpOnlyCount++;
@@ -256,11 +292,7 @@ async function handleRpc(
 
     case 'COPI_GET_COOKIES': {
       const domainFilter = typeof payload.domainFilter === 'string' ? payload.domainFilter : '*';
-      const list =
-        !domainFilter || domainFilter === '*'
-          ? await chrome.cookies.getAll({})
-          : await chrome.cookies.getAll({ domain: domainFilter });
-      return list.map(mapChromeCookie);
+      return getAllCookiesAcrossStores(domainFilter);
     }
 
     case 'COPI_SET_COOKIE': {
@@ -271,7 +303,7 @@ async function handleRpc(
       const guardKey = makeGuardKey(domain, path, input.name, input.storeId);
       restoringCookies.add(guardKey);
       try {
-        await chrome.cookies.set({
+        const setDetails = {
           url,
           name: input.name,
           value: input.value,
@@ -282,7 +314,9 @@ async function handleRpc(
           sameSite: input.sameSite && input.sameSite !== 'unspecified' ? input.sameSite : undefined,
           expirationDate: input.expirationDate,
           storeId: input.storeId,
-        });
+          ...(input.partitionKey ? { partitionKey: { topLevelSite: input.partitionKey } } : {}),
+        } as chrome.cookies.SetDetails;
+        await chrome.cookies.set(setDetails);
       } finally {
         setTimeout(() => restoringCookies.delete(guardKey), 300);
       }
@@ -290,15 +324,17 @@ async function handleRpc(
     }
 
     case 'COPI_DELETE_COOKIE': {
-      const c = payload.cookie as Pick<CookieItem, 'name' | 'domain' | 'path' | 'secure' | 'storeId'>;
+      const c = payload.cookie as Pick<CookieItem, 'name' | 'domain' | 'path' | 'secure' | 'storeId' | 'partitionKey'>;
       const guardKey = makeGuardKey(c.domain, c.path, c.name, c.storeId);
       restoringCookies.add(guardKey);
       try {
-        await chrome.cookies.remove({
+        const removeDetails = {
           url: buildCookieUrl(c.domain, c.path || '/', Boolean(c.secure)),
           name: c.name,
           storeId: c.storeId,
-        });
+          ...(c.partitionKey ? { partitionKey: { topLevelSite: c.partitionKey } } : {}),
+        } as chrome.cookies.CookieDetails;
+        await chrome.cookies.remove(removeDetails);
       } finally {
         setTimeout(() => restoringCookies.delete(guardKey), 300);
       }

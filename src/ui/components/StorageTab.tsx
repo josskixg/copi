@@ -359,6 +359,16 @@ export function StorageTab({
           >
             <CopyIcon /> JSON
           </button>
+          <button
+            type="button"
+            class="copi-btn sm"
+            onClick={async () => {
+              const obj = Object.fromEntries(checkedEntries.map((e) => [e.key, e.value]));
+              onCopy(await encodeShareString(JSON.stringify(obj)), `Copied ${checkedEntries.length} selected key(s) copi1:`);
+            }}
+          >
+            <LinkIcon /> Share
+          </button>
           <button type="button" class="copi-btn danger sm" onClick={handleBulkDeleteKv}><TrashIcon /> {dict.deleteSelected}</button>
           <button type="button" class="copi-btn sm" style={{ marginLeft: 'auto' }} onClick={() => setCheckedKeys(new Set())}>{dict.cancel}</button>
         </div>

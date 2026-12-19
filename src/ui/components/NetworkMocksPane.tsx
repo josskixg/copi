@@ -25,27 +25,39 @@ export function NetworkMocksPane({
   const [newRule, setNewRule] = useState<{
     method: string;
     urlPattern: string;
+    isRegex: boolean;
     action: 'block' | 'mock';
     status: string;
     responseBody: string;
   }>({
     method: 'ALL',
     urlPattern: '',
+    isRegex: false,
     action: 'mock',
     status: '200',
     responseBody: '{\n  "mocked": true\n}',
   });
 
   const handleAddMock = () => {
-    if (!newRule.urlPattern.trim()) {
-      onNotify('URL substring pattern is required.');
+    const pattern = newRule.urlPattern.trim();
+    if (!pattern) {
+      onNotify('URL pattern is required.');
       return;
+    }
+    if (newRule.isRegex) {
+      try {
+        new RegExp(pattern, 'i');
+      } catch {
+        onNotify('Invalid regular expression pattern.');
+        return;
+      }
     }
     sharedNetworkHook.addMockRule({
       id: `mock-${Date.now().toString(36)}`,
       enabled: true,
       method: newRule.method,
-      urlPattern: newRule.urlPattern.trim(),
+      urlPattern: pattern,
+      isRegex: newRule.isRegex,
       action: newRule.action,
       status: Number(newRule.status) || 200,
       contentType: 'application/json',
@@ -130,13 +142,21 @@ export function NetworkMocksPane({
             </select>
           </label>
           <label class="copi-field full">
-            <span class="copi-label">URL Contains</span>
+            <span class="copi-label">{newRule.isRegex ? 'URL Regex (case-insensitive)' : 'URL Contains'}</span>
             <input
               class="copi-input"
-              placeholder="/api/ping"
+              placeholder={newRule.isRegex ? '^https://api\\.example\\.com/v\\d+/.*' : '/api/ping'}
               value={newRule.urlPattern}
               onInput={(e) => setNewRule({ ...newRule, urlPattern: (e.target as HTMLInputElement).value })}
             />
+          </label>
+          <label class="copi-check">
+            <input
+              type="checkbox"
+              checked={newRule.isRegex}
+              onChange={(e) => setNewRule({ ...newRule, isRegex: (e.target as HTMLInputElement).checked })}
+            />
+            Match as Regex
           </label>
           {newRule.action === 'mock' && (
             <>
@@ -176,6 +196,7 @@ export function NetworkMocksPane({
               <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                 <span class={`copi-badge ${r.action === 'block' ? 'red' : 'amber'}`}>{r.action.toUpperCase()}</span>
                 <span class="copi-badge muted">{r.method}</span>
+                {r.isRegex && <span class="copi-badge sky">REGEX</span>}
                 <span style={{ fontFamily: 'var(--md-mono)', color: 'var(--md-on-surface)' }}>{r.urlPattern}</span>
               </div>
               <div style={{ display: 'flex', gap: '6px' }}>

@@ -4,22 +4,36 @@ import {
   buildFetchFromNetwork,
   buildHarLog,
   buildInterceptedEntry,
+  buildPythonFromNetwork,
+  createPatchedSendBeacon,
   createPatchedWebSocket,
+  dispatchMockedXhr,
   makeNetId as makeId,
   matchMockRule,
   normalizeHeaders,
   parseRawXhrHeaders,
+  resolveFetchUrl,
+  sanitizeReplayHeaders,
+  shouldSkipResponseBody,
   stringifyBody,
   truncateBody,
 } from './network-utils';
 
-export { buildCurlFromNetwork, buildFetchFromNetwork, buildHarLog, matchMockRule };
+export { buildCurlFromNetwork, buildFetchFromNetwork, buildHarLog, buildPythonFromNetwork, matchMockRule };
 
-const MAX_NETWORK_ENTRIES = 200;
-const MAX_WS_FRAMES = 200;
+const MAX_NETWORK_ENTRIES = 250;
+const MAX_WS_FRAMES = 250;
 const MOCK_RULES_KEY = '__copi_mock_rules_v1__';
 
 type Listener = () => void;
+
+function isSameOriginUrl(rawUrl: string): boolean {
+  try {
+    return new URL(rawUrl, typeof location !== 'undefined' ? location.href : 'http://localhost').origin === location.origin;
+  } catch {
+    return false;
+  }
+}
 
 export class CopiNetworkHook {
   private installed = false;
@@ -34,6 +48,7 @@ export class CopiNetworkHook {
   private origXhrSetHeader: typeof XMLHttpRequest.prototype.setRequestHeader | null = null;
   private origXhrSend: typeof XMLHttpRequest.prototype.send | null = null;
   private origWebSocket: typeof window.WebSocket | null = null;
+  private origSendBeacon: typeof navigator.sendBeacon | null = null;
 
   constructor() {
     this.loadPersistedMocks();
@@ -49,7 +64,7 @@ export class CopiNetworkHook {
       try {
         fn();
       } catch {
-        // ignore
+        // ignore listener failure
       }
     }
   }
@@ -83,7 +98,7 @@ export class CopiNetworkHook {
         localStorage.setItem(MOCK_RULES_KEY, JSON.stringify(rules));
       }
     } catch {
-      // ignore
+      // ignore quota/restricted storage
     }
     this.emit();
   }
@@ -155,22 +170,22 @@ export class CopiNetworkHook {
     url: string;
     requestHeaders: Record<string, string>;
     requestBody: string | null;
+    credentials?: RequestCredentials;
   }): Promise<NetworkEntry> {
     const fetchFn = this.origFetch ? this.origFetch.bind(window) : window.fetch.bind(window);
     const start = performance.now();
     const method = entry.method.toUpperCase();
-    const init: RequestInit = {
-      method,
-      headers: entry.requestHeaders,
-      credentials: 'include',
-    };
+    const headers = sanitizeReplayHeaders(entry.requestHeaders);
+    const creds: RequestCredentials = entry.credentials ?? (isSameOriginUrl(entry.url) ? 'include' : 'same-origin');
+    const init: RequestInit = { method, headers, credentials: creds };
     if (entry.requestBody && method !== 'GET' && method !== 'HEAD') {
       init.body = entry.requestBody;
     }
 
     try {
       const res = await fetchFn(entry.url, init);
-      const text = await res.clone().text().catch(() => null);
+      const skipMsg = shouldSkipResponseBody(res);
+      const bodyText = skipMsg === '' ? await res.clone().text().then(truncateBody).catch(() => '[Unreadable body]') : skipMsg;
       const replayed: NetworkEntry = {
         id: makeId('net'),
         timestamp: Date.now(),
@@ -180,14 +195,17 @@ export class CopiNetworkHook {
         status: res.status,
         statusText: res.statusText,
         durationMs: Math.round(performance.now() - start),
-        requestHeaders: { ...entry.requestHeaders },
+        requestHeaders: headers,
         requestBody: entry.requestBody,
         responseHeaders: normalizeHeaders(res.headers),
-        responseBody: truncateBody(text),
+        responseBody: bodyText,
+        opaque: res.type === 'opaque' || res.type === 'opaqueredirect',
+        credentials: creds,
       };
       this.record(replayed);
       return replayed;
     } catch (err) {
+      const aborted = err instanceof DOMException && err.name === 'AbortError';
       const failed: NetworkEntry = {
         id: makeId('net'),
         timestamp: Date.now(),
@@ -195,13 +213,15 @@ export class CopiNetworkHook {
         method,
         url: entry.url,
         status: 0,
-        statusText: 'Network Error',
+        statusText: aborted ? 'Aborted' : 'Network Error',
         durationMs: Math.round(performance.now() - start),
-        requestHeaders: { ...entry.requestHeaders },
+        requestHeaders: headers,
         requestBody: entry.requestBody,
         responseHeaders: {},
         responseBody: null,
         error: err instanceof Error ? err.message : String(err),
+        aborted,
+        credentials: creds,
       };
       this.record(failed);
       return failed;
@@ -212,32 +232,38 @@ export class CopiNetworkHook {
     if (this.installed || typeof window === 'undefined') return;
     const self = this;
 
-    // 1. Hook window.fetch (with Block & Mock JSON interception)
+    // 1. Hook window.fetch without ever breaking host requests on observer errors
     if (typeof window.fetch === 'function') {
       const origFetch = window.fetch.bind(window);
       this.origFetch = window.fetch;
 
       const wrappedFetch = async function (input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-        const start = performance.now();
-        const url =
-          typeof input === 'string'
-            ? input
-            : input instanceof URL
-              ? input.href
-              : input.url;
-        const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
-        const reqHeaders = {
-          ...(input instanceof Request ? normalizeHeaders(input.headers) : {}),
-          ...normalizeHeaders(init?.headers),
-        };
-        const reqBody =
-          init?.body !== undefined
-            ? stringifyBody(init.body)
-            : input instanceof Request && method !== 'GET' && method !== 'HEAD'
-              ? await input.clone().text().then(truncateBody).catch(() => null)
-              : null;
+        let url = '';
+        let method = 'GET';
+        let reqHeaders: Record<string, string> = {};
+        let reqBody: string | null = null;
+        let credentials: RequestCredentials | undefined;
+        let mock: MockRule | null = null;
 
-        const mock = matchMockRule(self.mockRules, method, url);
+        try {
+          url = resolveFetchUrl(input);
+          const isReq = typeof Request !== 'undefined' && input instanceof Request;
+          method = (init?.method ?? (isReq ? input.method : 'GET')).toUpperCase();
+          credentials = init?.credentials ?? (isReq ? input.credentials : undefined);
+          reqHeaders = {
+            ...(isReq ? normalizeHeaders(input.headers) : {}),
+            ...normalizeHeaders(init?.headers),
+          };
+          if (init?.body !== undefined) {
+            reqBody = stringifyBody(init.body);
+          } else if (isReq && method !== 'GET' && method !== 'HEAD' && !input.bodyUsed) {
+            reqBody = await input.clone().text().then(truncateBody).catch(() => '[Body unavailable]');
+          }
+          mock = matchMockRule(self.mockRules, method, url);
+        } catch {
+          // Never fail host fetch if metadata extraction throws
+        }
+
         if (mock) {
           const entry = buildInterceptedEntry('fetch', method, url, reqHeaders, reqBody, mock);
           self.record(entry);
@@ -251,71 +277,77 @@ export class CopiNetworkHook {
           });
         }
 
+        const start = performance.now();
+        let res: Response;
         try {
-          const res = await origFetch(input, init);
-          const cloned = res.clone();
+          res = await origFetch(input, init);
+        } catch (err) {
+          try {
+            const aborted = err instanceof DOMException && err.name === 'AbortError';
+            self.record({
+              id: makeId('net'),
+              timestamp: Date.now(),
+              kind: 'fetch',
+              method,
+              url,
+              status: 0,
+              statusText: aborted ? 'Aborted' : 'Failed',
+              durationMs: Math.round(performance.now() - start),
+              requestHeaders: reqHeaders,
+              requestBody: reqBody,
+              responseHeaders: {},
+              responseBody: null,
+              error: err instanceof Error ? err.message : String(err),
+              aborted,
+              credentials,
+            });
+          } catch {
+            // ignore logging failure
+          }
+          throw err;
+        }
+
+        // Capture response strictly outside origFetch try/catch so cloning/streaming errors never reject host fetch
+        try {
           const durationMs = Math.round(performance.now() - start);
           const resHeaders = normalizeHeaders(res.headers);
-
-          cloned
-            .text()
-            .then((text) => {
-              self.record({
-                id: makeId('net'),
-                timestamp: Date.now(),
-                kind: 'fetch',
-                method,
-                url,
-                status: res.status,
-                statusText: res.statusText,
-                durationMs,
-                requestHeaders: reqHeaders,
-                requestBody: reqBody,
-                responseHeaders: resHeaders,
-                responseBody: truncateBody(text),
-              });
-            })
-            .catch(() => {
-              self.record({
-                id: makeId('net'),
-                timestamp: Date.now(),
-                kind: 'fetch',
-                method,
-                url,
-                status: res.status,
-                statusText: res.statusText,
-                durationMs,
-                requestHeaders: reqHeaders,
-                requestBody: reqBody,
-                responseHeaders: resHeaders,
-                responseBody: '[Unreadable response body]',
-              });
-            });
-
-          return res;
-        } catch (err) {
-          self.record({
+          const isOpaque = res.type === 'opaque' || res.type === 'opaqueredirect';
+          const skipMsg = shouldSkipResponseBody(res);
+          const baseEntry: NetworkEntry = {
             id: makeId('net'),
             timestamp: Date.now(),
             kind: 'fetch',
             method,
             url,
-            status: 0,
-            statusText: 'Failed',
-            durationMs: Math.round(performance.now() - start),
+            status: res.status,
+            statusText: isOpaque ? 'Opaque (CORS no-cors)' : res.statusText,
+            durationMs,
             requestHeaders: reqHeaders,
             requestBody: reqBody,
-            responseHeaders: {},
-            responseBody: null,
-            error: err instanceof Error ? err.message : String(err),
-          });
-          throw err;
+            responseHeaders: resHeaders,
+            responseBody: skipMsg === '' ? null : skipMsg,
+            opaque: isOpaque,
+            credentials,
+          };
+
+          if (skipMsg === '' && !res.bodyUsed) {
+            const cloned = res.clone();
+            cloned
+              .text()
+              .then((text) => self.record({ ...baseEntry, responseBody: truncateBody(text) }))
+              .catch(() => self.record({ ...baseEntry, responseBody: '[Unreadable response body]' }));
+          } else {
+            self.record(baseEntry);
+          }
+        } catch {
+          // Never fail or alter the resolved Response
         }
+        return res;
       };
       window.fetch = Object.assign(wrappedFetch, window.fetch) as typeof window.fetch;
     }
 
-    // 2. Hook XMLHttpRequest
+    // 2. Hook XMLHttpRequest safely
     if (typeof XMLHttpRequest !== 'undefined') {
       const origOpen = XMLHttpRequest.prototype.open;
       const origSetHeader = XMLHttpRequest.prototype.setRequestHeader;
@@ -326,7 +358,7 @@ export class CopiNetworkHook {
 
       const metaMap = new WeakMap<
         XMLHttpRequest,
-        { method: string; url: string; headers: Record<string, string>; start: number; body: string | null }
+        { method: string; url: string; headers: Record<string, string>; start: number; body: string | null; aborted: boolean }
       >();
 
       XMLHttpRequest.prototype.open = function (
@@ -337,11 +369,12 @@ export class CopiNetworkHook {
         password?: string | null,
       ) {
         metaMap.set(this, {
-          method: method.toUpperCase(),
-          url: String(url),
+          method: String(method || 'GET').toUpperCase(),
+          url: resolveFetchUrl(url),
           headers: {},
           start: performance.now(),
           body: null,
+          aborted: false,
         });
         return origOpen.call(this, method, url, Boolean(async), username ?? null, password ?? null);
       };
@@ -357,72 +390,65 @@ export class CopiNetworkHook {
         if (meta) {
           const mock = matchMockRule(self.mockRules, meta.method, meta.url);
           if (mock) {
-            const reqBody = stringifyBody(body);
-            const entry = buildInterceptedEntry('xhr', meta.method, meta.url, { ...meta.headers }, reqBody, mock);
+            const entry = buildInterceptedEntry('xhr', meta.method, meta.url, { ...meta.headers }, stringifyBody(body), mock);
             self.record(entry);
-            if (mock.action === 'block') {
-              setTimeout(() => {
-                this.dispatchEvent(new Event('error'));
-                this.dispatchEvent(new Event('loadend'));
-              }, 0);
-              return;
-            }
-            const mockStatus = entry.status;
-            const mockType = mock.contentType || 'application/json';
-            setTimeout(() => {
-              Object.defineProperty(this, 'readyState', { configurable: true, value: 4 });
-              Object.defineProperty(this, 'status', { configurable: true, value: mockStatus });
-              Object.defineProperty(this, 'statusText', { configurable: true, value: 'OK (Mocked)' });
-              Object.defineProperty(this, 'responseText', { configurable: true, value: mock.responseBody });
-              Object.defineProperty(this, 'response', { configurable: true, value: mock.responseBody });
-              Object.defineProperty(this, 'getAllResponseHeaders', {
-                configurable: true,
-                value: () => `content-type: ${mockType}\r\nx-copi-mocked: 1\r\n`,
-              });
-              this.dispatchEvent(new Event('readystatechange'));
-              this.dispatchEvent(new Event('load'));
-              this.dispatchEvent(new Event('loadend'));
-            }, 0);
+            dispatchMockedXhr(this, mock, entry.status);
             return;
           }
 
           meta.start = performance.now();
           meta.body = stringifyBody(body);
+          this.addEventListener('abort', () => {
+            meta.aborted = true;
+          }, { once: true });
           this.addEventListener('loadend', () => {
-            let resBody: string | null = null;
             try {
-              if (!this.responseType || this.responseType === 'text') {
-                resBody = truncateBody(this.responseText);
-              } else {
-                resBody = `[${this.responseType} response]`;
+              let resBody: string | null = null;
+              try {
+                if (!this.responseType || this.responseType === 'text') {
+                  resBody = truncateBody(this.responseText);
+                } else {
+                  resBody = `[${this.responseType} response]`;
+                }
+              } catch {
+                resBody = '[Unreadable response]';
               }
+              const rawHeaders = typeof this.getAllResponseHeaders === 'function' ? this.getAllResponseHeaders() : '';
+              self.record({
+                id: makeId('net'),
+                timestamp: Date.now(),
+                kind: 'xhr',
+                method: meta.method,
+                url: meta.url,
+                status: this.status,
+                statusText: meta.aborted ? 'Aborted' : this.statusText || (this.status === 0 ? 'Network / CORS Error' : ''),
+                durationMs: Math.round(performance.now() - meta.start),
+                requestHeaders: { ...meta.headers },
+                requestBody: meta.body,
+                responseHeaders: parseRawXhrHeaders(rawHeaders),
+                responseBody: resBody,
+                aborted: meta.aborted,
+                error: this.status === 0 && !meta.aborted ? 'Request failed (blocked, offline, or CORS rejected).' : undefined,
+              });
             } catch {
-              resBody = '[Unreadable response]';
+              // Never break host XHR loadend listeners
             }
-            self.record({
-              id: makeId('net'),
-              timestamp: Date.now(),
-              kind: 'xhr',
-              method: meta.method,
-              url: meta.url,
-              status: this.status,
-              statusText: this.statusText,
-              durationMs: Math.round(performance.now() - meta.start),
-              requestHeaders: { ...meta.headers },
-              requestBody: meta.body,
-              responseHeaders: parseRawXhrHeaders(this.getAllResponseHeaders()),
-              responseBody: resBody,
-            });
-          });
+          }, { once: true });
         }
         return origSend.call(this, body);
       };
     }
 
-    // 3. Hook WebSocket frame logger
+    // 3. Hook WebSocket frame logger safely
     if (typeof window.WebSocket === 'function') {
       this.origWebSocket = window.WebSocket;
       window.WebSocket = createPatchedWebSocket(this.origWebSocket, (frame) => self.recordWs(frame));
+    }
+
+    // 4. Hook navigator.sendBeacon (analytics / logout beacons)
+    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+      this.origSendBeacon = navigator.sendBeacon;
+      navigator.sendBeacon = createPatchedSendBeacon(this.origSendBeacon, (entry) => self.record(entry));
     }
 
     this.installed = true;
@@ -436,6 +462,7 @@ export class CopiNetworkHook {
     if (this.origXhrSetHeader) XMLHttpRequest.prototype.setRequestHeader = this.origXhrSetHeader;
     if (this.origXhrSend) XMLHttpRequest.prototype.send = this.origXhrSend;
     if (this.origWebSocket) window.WebSocket = this.origWebSocket;
+    if (this.origSendBeacon && typeof navigator !== 'undefined') navigator.sendBeacon = this.origSendBeacon;
     this.installed = false;
     this.emit();
   }

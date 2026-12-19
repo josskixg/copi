@@ -2,7 +2,7 @@ import type { JSX } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import { parseCurlCommand } from '../../core/formats';
 import type { I18nDict } from '../../core/i18n';
-import { buildCurlFromNetwork, buildFetchFromNetwork, buildHarLog, sharedNetworkHook } from '../../core/network';
+import { buildCurlFromNetwork, buildFetchFromNetwork, buildHarLog, buildPythonFromNetwork, sharedNetworkHook } from '../../core/network';
 import { downloadTextFile } from '../../core/page-utils';
 import type { MockRule, NetworkEntry, WebSocketFrame } from '../../types';
 import { CopyIcon, DotIcon, RefreshIcon, TrashIcon } from '../icons';
@@ -24,7 +24,17 @@ interface NetworkTabProps {
 }
 
 type NetSubTab = 'http' | 'ws' | 'mocks';
-type NetFilter = 'all' | 'GET' | 'POST' | 'err' | 'fetch' | 'xhr';
+type NetFilter = 'all' | 'GET' | 'POST' | 'err' | 'slow' | 'fetch' | 'xhr' | 'beacon' | 'opaque';
+
+function statusBadgeMeta(e: NetworkEntry): { cls: string; text: string } {
+  if (e.aborted) return { cls: 'amber', text: 'ABORT' };
+  if (e.opaque) return { cls: 'muted', text: 'OPAQUE' };
+  if (e.kind === 'beacon') return { cls: e.status >= 200 ? 'violet' : 'red', text: e.status >= 200 ? 'SENT' : 'DROP' };
+  if (e.status >= 200 && e.status < 300) return { cls: 'green', text: String(e.status) };
+  if (e.status >= 300 && e.status < 400) return { cls: 'sky', text: String(e.status) };
+  if (e.status >= 400 || e.status === 0) return { cls: 'red', text: e.status ? String(e.status) : 'ERR' };
+  return { cls: 'amber', text: String(e.status) };
+}
 
 export function NetworkTab({
   dict, entries, wsFrames, mockRules, canHookPage, currentUrl, searchQuery, onMockRulesChange, onNotify, onCopy,
@@ -46,9 +56,12 @@ export function NetworkTab({
     return entries.filter((e) => {
       if (filter === 'GET' && e.method !== 'GET') return false;
       if (filter === 'POST' && e.method !== 'POST') return false;
-      if (filter === 'err' && e.status >= 200 && e.status < 400) return false;
+      if (filter === 'err' && (e.opaque || (e.status >= 200 && e.status < 400))) return false;
+      if (filter === 'slow' && e.durationMs < 500) return false;
       if (filter === 'fetch' && e.kind !== 'fetch') return false;
       if (filter === 'xhr' && e.kind !== 'xhr') return false;
+      if (filter === 'beacon' && e.kind !== 'beacon') return false;
+      if (filter === 'opaque' && !e.opaque) return false;
       if (!q) return true;
       return e.url.toLowerCase().includes(q) || e.method.toLowerCase().includes(q) || String(e.status).includes(q);
     });
@@ -147,9 +160,9 @@ export function NetworkTab({
             </button>
             {subTab === 'http' && (
               <div class="copi-subtabs">
-                {(['all', 'GET', 'POST', 'err', 'fetch', 'xhr'] as NetFilter[]).map((f) => (
+                {(['all', 'GET', 'POST', 'err', 'slow', 'fetch', 'xhr', 'beacon', 'opaque'] as NetFilter[]).map((f) => (
                   <button key={f} type="button" class={`copi-subtab ${filter === f ? 'active' : ''}`} onClick={() => setFilter(f)}>
-                    {f === 'all' ? 'All' : f === 'err' ? '4xx/Err' : f}
+                    {f === 'all' ? 'All' : f === 'err' ? '4xx/Err' : f === 'slow' ? '>500ms' : f}
                   </button>
                 ))}
               </div>
@@ -215,12 +228,13 @@ export function NetworkTab({
                   }}
                 >
                   <div class="copi-row-top">
-                    <span class="copi-badge violet">{e.method}</span>
-                    <span class={`copi-badge ${e.status >= 200 && e.status < 300 ? 'green' : e.status >= 400 || e.status === 0 ? 'red' : 'amber'}`}>
-                      {e.status || 'ERR'}
-                    </span>
+                    <span class={`copi-badge ${e.kind === 'beacon' ? 'sky' : 'violet'}`}>{e.method}</span>
+                    {(() => {
+                      const sm = statusBadgeMeta(e);
+                      return <span class={`copi-badge ${sm.cls}`}>{sm.text}</span>;
+                    })()}
                     {e.mocked && <span class="copi-badge amber">MOCK</span>}
-                    <span class="copi-badge muted">{e.durationMs}ms</span>
+                    <span class={`copi-badge ${e.durationMs >= 500 ? 'amber' : 'muted'}`}>{e.durationMs}ms</span>
                     <span style={{ marginLeft: 'auto', fontSize: '10.5px', color: 'var(--md-on-surface-muted)' }}>
                       {e.kind.toUpperCase()}
                     </span>
@@ -330,12 +344,35 @@ export function NetworkTab({
                         <button type="button" class="copi-btn sm" onClick={() => onCopy(buildFetchFromNetwork(selected), 'fetch() copied')}>
                           <CopyIcon /> fetch
                         </button>
+                        <button type="button" class="copi-btn sm" onClick={() => onCopy(buildPythonFromNetwork(selected), 'Python requests copied')}>
+                          <CopyIcon /> Py
+                        </button>
+                        {selected.responseBody && (
+                          <button type="button" class="copi-btn sm" onClick={() => onCopy(selected.responseBody!, 'Response body copied')}>
+                            <CopyIcon /> Resp
+                          </button>
+                        )}
                       </div>
                     </div>
                     <div style={{ fontFamily: 'var(--md-mono)', fontSize: '11.5px', overflowWrap: 'anywhere' }}>
                       {selected.url}
                     </div>
+                    {selected.opaque && (
+                      <div class="copi-notice" style={{ marginTop: '6px', borderRadius: '8px' }}>
+                        Opaque no-cors response: browser hides status code &amp; body across origins (request still succeeded at transport level).
+                      </div>
+                    )}
+                    {selected.aborted && (
+                      <div class="copi-notice" style={{ marginTop: '6px', borderRadius: '8px' }}>
+                        Request aborted by page script / AbortController (normal during fast navigation or search typing).
+                      </div>
+                    )}
                     {selected.error && <div class="copi-diff-del" style={{ marginTop: '6px' }}>{selected.error}</div>}
+                    {selected.status === 0 && !selected.error && !selected.opaque && !selected.aborted && (
+                      <div class="copi-diff-del" style={{ marginTop: '6px' }}>
+                        Status 0: blocked by browser/adblock, CORS rejected, or offline.
+                      </div>
+                    )}
                   </div>
 
                   {Object.keys(selected.requestHeaders).length > 0 && (

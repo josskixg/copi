@@ -1,13 +1,14 @@
+import { domainMatchesScope, mergeCookieLists } from '../core/cookie-utils';
 import type { AdapterCapabilities, CookieItem, CookieMutationInput, DomainSummary, SameSiteMode } from '../types';
 import { WebAdapter } from './web-adapter';
 
 interface GmCookieApi {
   list(
-    details: { url?: string; domain?: string; name?: string },
-    callback: (cookies: Array<Record<string, unknown>>, error?: string) => void,
-  ): void;
-  set(details: Record<string, unknown>, callback?: (error?: string) => void): void;
-  delete(details: { url?: string; name: string }, callback?: (error?: string) => void): void;
+    details: Record<string, unknown>,
+    callback?: (cookies: Array<Record<string, unknown>>, error?: string) => void,
+  ): void | Promise<Array<Record<string, unknown>>>;
+  set(details: Record<string, unknown>, callback?: (error?: string) => void): void | Promise<void>;
+  delete(details: Record<string, unknown>, callback?: (error?: string) => void): void | Promise<void>;
 }
 
 declare const GM_cookie: GmCookieApi | undefined;
@@ -59,6 +60,56 @@ function mapSameSite(val: unknown): SameSiteMode {
   return 'unspecified';
 }
 
+function mapGmCookie(c: Record<string, unknown>): CookieItem {
+  const pk = c.partitionKey as { topLevelSite?: string } | undefined;
+  return {
+    name: String(c.name ?? ''),
+    value: String(c.value ?? ''),
+    domain: String(c.domain ?? location.hostname),
+    path: String(c.path ?? '/'),
+    secure: Boolean(c.secure),
+    httpOnly: Boolean(c.httpOnly),
+    sameSite: mapSameSite(c.sameSite),
+    expirationDate: typeof c.expirationDate === 'number' ? c.expirationDate : undefined,
+    hostOnly: Boolean(c.hostOnly),
+    session: Boolean(c.session),
+    storeId: c.storeId ? String(c.storeId) : undefined,
+    partitionKey: pk?.topLevelSite,
+  };
+}
+
+function callGmList(api: GmCookieApi, details: Record<string, unknown>): Promise<CookieItem[]> {
+  return new Promise<CookieItem[]>((resolve) => {
+    let settled = false;
+    const finish = (items: CookieItem[]) => {
+      if (settled) return;
+      settled = true;
+      resolve(items);
+    };
+    const timer = setTimeout(() => finish([]), 1800);
+    try {
+      const maybePromise = api.list(details, (cookies, err) => {
+        clearTimeout(timer);
+        finish(err || !Array.isArray(cookies) ? [] : cookies.map(mapGmCookie));
+      });
+      if (maybePromise && typeof (maybePromise as Promise<unknown>).then === 'function') {
+        (maybePromise as Promise<Array<Record<string, unknown>>>)
+          .then((cookies) => {
+            clearTimeout(timer);
+            finish(Array.isArray(cookies) ? cookies.map(mapGmCookie) : []);
+          })
+          .catch(() => {
+            clearTimeout(timer);
+            finish([]);
+          });
+      }
+    } catch {
+      clearTimeout(timer);
+      finish([]);
+    }
+  });
+}
+
 export class UserscriptAdapter extends WebAdapter {
   override readonly capabilities: AdapterCapabilities;
 
@@ -95,43 +146,17 @@ export class UserscriptAdapter extends WebAdapter {
   }
 
   override async getCookies(domainFilter?: string): Promise<CookieItem[]> {
+    const webFallback = await super.getCookies();
     const gm = getGm();
-    if (!gm.cookie) return super.getCookies();
+    if (!gm.cookie) return webFallback;
 
-    const details: { url?: string; domain?: string } =
-      domainFilter === '*'
-        ? {}
-        : domainFilter
-          ? { domain: domainFilter }
-          : { url: location.href };
-
-    return new Promise<CookieItem[]>((resolve) => {
-      try {
-        gm.cookie!.list(details, (cookies, err) => {
-          if (err || !Array.isArray(cookies)) {
-            super.getCookies().then(resolve);
-            return;
-          }
-          resolve(
-            cookies.map((c) => ({
-              name: String(c.name ?? ''),
-              value: String(c.value ?? ''),
-              domain: String(c.domain ?? location.hostname),
-              path: String(c.path ?? '/'),
-              secure: Boolean(c.secure),
-              httpOnly: Boolean(c.httpOnly),
-              sameSite: mapSameSite(c.sameSite),
-              expirationDate: typeof c.expirationDate === 'number' ? c.expirationDate : undefined,
-              hostOnly: Boolean(c.hostOnly),
-              session: Boolean(c.session),
-              storeId: c.storeId ? String(c.storeId) : undefined,
-            })),
-          );
-        });
-      } catch {
-        super.getCookies().then(resolve);
-      }
-    });
+    const queryAll = await callGmList(gm.cookie, {});
+    const queryUrl = await callGmList(gm.cookie, { url: location.href });
+    const queryPartition = await callGmList(gm.cookie, { partitionKey: {} });
+    const combinedGm = mergeCookieLists(mergeCookieLists(queryAll, queryUrl), queryPartition);
+    const merged = mergeCookieLists(combinedGm, webFallback);
+    if (!domainFilter || domainFilter === '*') return merged;
+    return merged.filter((c) => domainMatchesScope(c.domain, domainFilter, true));
   }
 
   override async setCookie(input: CookieMutationInput): Promise<void> {
@@ -140,25 +165,31 @@ export class UserscriptAdapter extends WebAdapter {
     const domain = input.domain || location.hostname;
     const protocol = input.secure ? 'https' : location.protocol.replace(':', '') || 'https';
     const url = input.url || `${protocol}://${domain.replace(/^\./, '')}${input.path || '/'}`;
+    const details = {
+      url,
+      name: input.name,
+      value: input.value,
+      domain: input.domain,
+      path: input.path || '/',
+      secure: Boolean(input.secure),
+      httpOnly: Boolean(input.httpOnly),
+      sameSite: input.sameSite && input.sameSite !== 'unspecified' ? input.sameSite : undefined,
+      expirationDate: input.expirationDate,
+      ...(input.partitionKey ? { partitionKey: { topLevelSite: input.partitionKey } } : {}),
+    };
 
     return new Promise<void>((resolve, reject) => {
-      gm.cookie!.set(
-        {
-          url,
-          name: input.name,
-          value: input.value,
-          domain: input.domain,
-          path: input.path || '/',
-          secure: Boolean(input.secure),
-          httpOnly: Boolean(input.httpOnly),
-          sameSite: input.sameSite && input.sameSite !== 'unspecified' ? input.sameSite : undefined,
-          expirationDate: input.expirationDate,
-        },
-        (err) => {
-          if (err) reject(new Error(err));
+      try {
+        const res = gm.cookie!.set(details, (err) => {
+          if (err) reject(new Error(String(err)));
           else resolve();
-        },
-      );
+        });
+        if (res && typeof (res as Promise<unknown>).then === 'function') {
+          (res as Promise<void>).then(() => resolve()).catch((e) => reject(e));
+        }
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
     });
   }
 

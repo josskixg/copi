@@ -1,3 +1,4 @@
+import { mergeCookieLists } from '../core/cookie-utils';
 import {
   deleteCacheBucket,
   deleteCacheEntry,
@@ -154,11 +155,12 @@ export class WebAdapter implements CopiAdapter {
 
   async getCookies(): Promise<CookieItem[]> {
     const host = typeof location !== 'undefined' ? location.hostname : 'localhost';
+    const docCookies = parseDocumentCookies();
     const cs = getCookieStore();
     if (cs) {
       try {
         const list = await cs.getAll();
-        return list.map((c) => ({
+        const storeCookies: CookieItem[] = list.map((c) => ({
           name: c.name,
           value: c.value,
           domain: c.domain || host,
@@ -170,11 +172,12 @@ export class WebAdapter implements CopiAdapter {
           hostOnly: !c.domain,
           session: c.expires === null || c.expires === undefined,
         }));
+        return mergeCookieLists(storeCookies, docCookies);
       } catch {
         // Fallback to document.cookie
       }
     }
-    return parseDocumentCookies();
+    return docCookies;
   }
 
   async setCookie(input: CookieMutationInput): Promise<void> {

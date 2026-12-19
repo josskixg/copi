@@ -56,9 +56,10 @@ export function stringifyBody(body: unknown): string | null {
   }
 }
 
-export function parseRawXhrHeaders(raw: string): Record<string, string> {
+export function parseRawXhrHeaders(raw: string | null | undefined): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const line of raw.trim().split(/[\r\n]+/)) {
+  if (!raw) return out;
+  for (const line of String(raw).trim().split(/[\r\n]+/)) {
     const idx = line.indexOf(':');
     if (idx <= 0) continue;
     const key = line.slice(0, idx).trim();
@@ -66,6 +67,64 @@ export function parseRawXhrHeaders(raw: string): Record<string, string> {
     if (key) out[key] = val;
   }
   return out;
+}
+
+const FORBIDDEN_REPLAY_HEADERS = new Set([
+  'host', 'cookie', 'origin', 'referer', 'content-length', 'user-agent',
+  'accept-encoding', 'connection', 'keep-alive', 'te', 'trailer', 'transfer-encoding', 'upgrade',
+]);
+
+export function sanitizeReplayHeaders(headers: Record<string, string>): Record<string, string> {
+  const clean: Record<string, string> = {};
+  for (const [k, v] of Object.entries(headers)) {
+    const low = k.trim().toLowerCase();
+    if (!low || FORBIDDEN_REPLAY_HEADERS.has(low) || low.startsWith('sec-') || low.startsWith('proxy-')) continue;
+    clean[k] = v;
+  }
+  return clean;
+}
+
+export function shouldSkipResponseBody(res: Response): string | null {
+  if (res.type === 'opaque') return '[Opaque cross-origin response]';
+  if (res.type === 'opaqueredirect') return '[Opaque redirect response]';
+  if (res.status === 204 || res.status === 205 || res.status === 304) return null;
+  const ct = (res.headers.get('content-type') ?? '').toLowerCase();
+  if (/text\/event-stream|video\/|audio\/|image\/|font\/|application\/octet-stream|application\/pdf/.test(ct)) {
+    return `[Skipped ${ct.split(';')[0] || 'binary'} stream]`;
+  }
+  const len = Number(res.headers.get('content-length') ?? '0');
+  if (Number.isFinite(len) && len > 1_048_576) {
+    return `[Skipped large body: ${Math.round(len / 1024)} KB]`;
+  }
+  return '';
+}
+
+export function resolveFetchUrl(input: unknown): string {
+  try {
+    if (typeof input === 'string') return input;
+    if (input instanceof URL) return input.href;
+    if (input && typeof input === 'object' && 'url' in input) {
+      return String((input as { url?: unknown }).url ?? '');
+    }
+    return String(input ?? '');
+  } catch {
+    return '[unreadable-url]';
+  }
+}
+
+export function buildPythonFromNetwork(entry: NetworkEntry): string {
+  const lines = ['import requests', ''];
+  if (Object.keys(entry.requestHeaders).length > 0) {
+    lines.push(`headers = ${JSON.stringify(entry.requestHeaders, null, 2)}`);
+  }
+  const args = [JSON.stringify(entry.url)];
+  if (Object.keys(entry.requestHeaders).length > 0) args.push('headers=headers');
+  if (entry.requestBody && entry.method !== 'GET' && entry.method !== 'HEAD') {
+    args.push(`data=${JSON.stringify(entry.requestBody)}`);
+  }
+  lines.push(`resp = requests.request(${JSON.stringify(entry.method)}, ${args.join(', ')})`);
+  lines.push('print(resp.status_code, resp.text[:500])');
+  return lines.join('\n');
 }
 
 export function buildCurlFromNetwork(entry: NetworkEntry): string {
@@ -178,9 +237,18 @@ export function buildHarLog(entries: NetworkEntry[], pageUrl?: string): string {
 export function matchMockRule(rules: MockRule[], method: string, url: string): MockRule | null {
   const upper = method.toUpperCase();
   for (const r of rules) {
-    if (!r.enabled || !r.urlPattern.trim()) continue;
+    const pattern = r.urlPattern.trim();
+    if (!r.enabled || !pattern) continue;
     if (r.method && r.method !== 'ALL' && r.method.toUpperCase() !== upper) continue;
-    if (url.includes(r.urlPattern.trim())) return r;
+    if (r.isRegex) {
+      try {
+        if (new RegExp(pattern, 'i').test(url)) return r;
+      } catch {
+        // Invalid user regex never crashes host page fetch
+      }
+      continue;
+    }
+    if (url.includes(pattern)) return r;
   }
   return null;
 }
@@ -251,7 +319,12 @@ export function createPatchedWebSocket(
       });
     });
     ws.addEventListener('message', (ev: MessageEvent) => {
-      const text = typeof ev.data === 'string' ? ev.data : `[Binary ${ev.data?.byteLength ?? ev.data?.size ?? 0} bytes]`;
+      const d = ev.data;
+      const text = typeof d === 'string'
+        ? d
+        : d && typeof d === 'object'
+          ? `[Binary ${(d as { byteLength?: number; size?: number }).byteLength ?? (d as { size?: number }).size ?? 0} bytes]`
+          : String(d ?? '');
       recordWs({
         id: makeNetId('ws'),
         timestamp: Date.now(),
@@ -284,15 +357,25 @@ export function createPatchedWebSocket(
 
     const origSend = ws.send.bind(ws);
     ws.send = (data: string | ArrayBufferLike | Blob | ArrayBufferView) => {
-      const text = typeof data === 'string' ? data : `[Binary ${'byteLength' in data ? data.byteLength : data.size} bytes]`;
-      recordWs({
-        id: makeNetId('ws'),
-        timestamp: Date.now(),
-        url: wsUrl,
-        direction: 'send',
-        data: truncateBody(text) ?? '',
-        size: text.length,
-      });
+      try {
+        const text = typeof data === 'string'
+          ? data
+          : data && typeof data === 'object' && 'byteLength' in data
+            ? `[Binary ${data.byteLength} bytes]`
+            : data && typeof data === 'object' && 'size' in data
+              ? `[Binary ${(data as Blob).size} bytes]`
+              : String(data ?? '');
+        recordWs({
+          id: makeNetId('ws'),
+          timestamp: Date.now(),
+          url: wsUrl,
+          direction: 'send',
+          data: truncateBody(text) ?? '',
+          size: text.length,
+        });
+      } catch {
+        // Never break host WebSocket.send
+      }
       return origSend(data);
     };
 
@@ -306,4 +389,63 @@ export function createPatchedWebSocket(
   Object.defineProperty(PatchedWS, 'CLOSING', { value: OrigWS.CLOSING });
   Object.defineProperty(PatchedWS, 'CLOSED', { value: OrigWS.CLOSED });
   return PatchedWS;
+}
+
+export function dispatchMockedXhr(
+  xhr: XMLHttpRequest,
+  mock: MockRule,
+  mockStatus: number,
+): void {
+  if (mock.action === 'block') {
+    setTimeout(() => {
+      xhr.dispatchEvent(new Event('error'));
+      xhr.dispatchEvent(new Event('loadend'));
+    }, 0);
+    return;
+  }
+  const mockType = mock.contentType || 'application/json';
+  setTimeout(() => {
+    Object.defineProperty(xhr, 'readyState', { configurable: true, value: 4 });
+    Object.defineProperty(xhr, 'status', { configurable: true, value: mockStatus });
+    Object.defineProperty(xhr, 'statusText', { configurable: true, value: 'OK (Mocked)' });
+    Object.defineProperty(xhr, 'responseText', { configurable: true, value: mock.responseBody });
+    Object.defineProperty(xhr, 'response', { configurable: true, value: mock.responseBody });
+    Object.defineProperty(xhr, 'getAllResponseHeaders', {
+      configurable: true,
+      value: () => `content-type: ${mockType}\r\nx-copi-mocked: 1\r\n`,
+    });
+    xhr.dispatchEvent(new Event('readystatechange'));
+    xhr.dispatchEvent(new Event('load'));
+    xhr.dispatchEvent(new Event('loadend'));
+  }, 0);
+}
+
+export function createPatchedSendBeacon(
+  origBeacon: typeof navigator.sendBeacon,
+  record: (entry: NetworkEntry) => void,
+): typeof navigator.sendBeacon {
+  const bound = origBeacon.bind(navigator);
+  return (url: string | URL, data?: BodyInit | null): boolean => {
+    const ok = bound(url, data);
+    try {
+      record({
+        id: makeNetId('net'),
+        timestamp: Date.now(),
+        kind: 'beacon',
+        method: 'POST',
+        url: resolveFetchUrl(url),
+        status: ok ? 200 : 0,
+        statusText: ok ? 'Queued (Beacon)' : 'Rejected (Beacon)',
+        durationMs: 0,
+        requestHeaders: {},
+        requestBody: stringifyBody(data),
+        responseHeaders: {},
+        responseBody: null,
+        error: ok ? undefined : 'Browser refused to queue beacon payload.',
+      });
+    } catch {
+      // ignore logging error
+    }
+    return ok;
+  };
 }

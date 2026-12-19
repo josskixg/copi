@@ -22,7 +22,7 @@ export function toMutationInput(c: CookieItem, override?: Partial<CookieMutation
   return {
     name: c.name, value: c.value, domain: c.domain, path: c.path,
     secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite,
-    expirationDate: c.expirationDate, storeId: c.storeId,
+    expirationDate: c.expirationDate, storeId: c.storeId, partitionKey: c.partitionKey,
     ...override,
   };
 }

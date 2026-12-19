@@ -1,6 +1,7 @@
 import type { JSX } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { CopiAdapter } from '../../adapters/types';
+import { isAuthCookieName } from '../../core/cookie-utils';
 import {
   decodeShareString, decryptBundlePayload, encodeShareString,
   encryptBundleText, inspectShareString, isEncryptedPayload,
@@ -129,8 +130,8 @@ export function VaultTab({
     try {
       await adapter.clearCookies(profile.domain);
       for (const c of profile.cookies) {
-        const { name, value, domain, path, secure, httpOnly, sameSite, expirationDate } = c;
-        await adapter.setCookie({ name, value, domain, path, secure, httpOnly, sameSite, expirationDate });
+        const { name, value, domain, path, secure, httpOnly, sameSite, expirationDate, storeId, partitionKey } = c;
+        await adapter.setCookie({ name, value, domain, path, secure, httpOnly, sameSite, expirationDate, storeId, partitionKey });
       }
       for (const area of ['localStorage', 'sessionStorage'] as const) {
         await adapter.clearStorage(area, selectedTabId);
@@ -348,6 +349,11 @@ export function VaultTab({
                       <div style={{ fontWeight: 600, fontSize: '13.5px' }}>{p.name}</div>
                       <div style={{ fontSize: '11.5px', color: 'var(--md-on-surface-muted)', fontFamily: 'var(--md-mono)' }}>
                         {p.domain} · {p.cookies.length} cookies · {Object.keys(p.localStorage).length} local · {Object.keys(p.sessionStorage).length} session
+                      </div>
+                      <div class="copi-row-badges" style={{ marginTop: '4px' }}>
+                        {p.cookies.some((c) => c.httpOnly) && <span class="copi-badge amber">{p.cookies.filter((c) => c.httpOnly).length} HttpOnly</span>}
+                        {p.cookies.some((c) => isAuthCookieName(c.name)) && <span class="copi-badge violet">{p.cookies.filter((c) => isAuthCookieName(c.name)).length} Auth</span>}
+                        {p.cookies.some((c) => c.partitionKey) && <span class="copi-badge sky">CHIPS</span>}
                       </div>
                     </div>
                     <div style={{ marginLeft: 'auto', display: 'flex', gap: '5px' }}>

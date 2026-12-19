@@ -1,7 +1,7 @@
 import type { JSX } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import { encodeShareString } from '../../core/crypto';
-import { exportCookieHeader, exportEditThisCookieJson } from '../../core/formats';
+import { exportCookieHeader, exportEditThisCookieJson, exportSetCookieHeaders } from '../../core/formats';
 import type { I18nDict } from '../../core/i18n';
 import { downloadTextFile } from '../../core/page-utils';
 import type { AdapterCapabilities, CookieItem, CookieMutationInput, DomainSummary } from '../../types';
@@ -246,6 +246,27 @@ export function CookieToolbar({
           <button type="button" class="copi-btn sm" disabled={busy} onClick={() => onBulkFlags({ sameSite: 'no_restriction', secure: true }, 'SameSite=None+Secure')}>None</button>
           <button
             type="button" class="copi-btn sm"
+            onClick={() => onCopy(exportEditThisCookieJson(checkedCookies), `Copied ${checkedCount} selected cookie(s) JSON`)}
+          >
+            <CopyIcon /> JSON
+          </button>
+          <button
+            type="button" class="copi-btn sm"
+            onClick={() => onCopy(exportSetCookieHeaders(checkedCookies), 'Selected Set-Cookie headers copied')}
+          >
+            <CopyIcon /> Set-Cookie
+          </button>
+          <button
+            type="button" class="copi-btn sm"
+            onClick={async () => {
+              const token = await encodeShareString(exportEditThisCookieJson(checkedCookies));
+              onCopy(token, `Copied copi1: share string (${checkedCount} cookies)`);
+            }}
+          >
+            <LinkIcon /> Share
+          </button>
+          <button
+            type="button" class="copi-btn sm"
             onClick={() => onCopy(exportCookieHeader(checkedCookies), 'Selected Cookie header copied')}
           >
             <CopyIcon /> Header
@@ -256,7 +277,9 @@ export function CookieToolbar({
       )}
 
       {!capabilities.canReadHttpOnly && (
-        <div class="copi-notice">{capabilities.label}: {dict.nonHttpOnlyNotice}</div>
+        <div class="copi-notice">
+          {capabilities.label}: {dict.nonHttpOnlyNotice} (misalnya <code>sessionid</code>, <code>mid</code>, atau <code>datr</code> pada Instagram berflag <b>HttpOnly</b> sehingga hanya bisa dibaca lewat Extension MV3 atau Tampermonkey 5+ <code>GM_cookie</code>).
+        </div>
       )}
     </>
   );

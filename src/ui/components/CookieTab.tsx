@@ -387,6 +387,8 @@ export function CookieTab({
                       {c.httpOnly && <span class="copi-badge amber">HttpOnly</span>}
                       {c.secure && <span class="copi-badge sky">Secure</span>}
                       {c.sameSite && c.sameSite !== 'unspecified' && <span class="copi-badge muted">SameSite:{c.sameSite}</span>}
+                      {c.partitionKey && <span class="copi-badge violet">CHIPS</span>}
+                      {c.storeId && c.storeId !== '0' && <span class="copi-badge muted">Store:{c.storeId}</span>}
                       {c.session && <span class="copi-badge muted">Session</span>}
                       {jwt && <span class={`copi-badge ${jwt.isExpired ? 'red' : 'violet'}`}>JWT {jwt.isExpired ? 'Expired' : 'Valid'}</span>}
                       {frozen && <span class="copi-badge sky">{dict.frozen}</span>}
@@ -453,6 +455,18 @@ export function CookieTab({
                       <span class="copi-kv-val">
                         {selectedCookie.expirationDate ? new Date(selectedCookie.expirationDate * 1000).toLocaleString() : 'Session'}
                       </span>
+                      {selectedCookie.storeId && (
+                        <>
+                          <span class="copi-kv-key">Store ID</span>
+                          <span class="copi-kv-val">{selectedCookie.storeId}</span>
+                        </>
+                      )}
+                      {selectedCookie.partitionKey && (
+                        <>
+                          <span class="copi-kv-key">Partition</span>
+                          <span class="copi-kv-val">{selectedCookie.partitionKey}</span>
+                        </>
+                      )}
                     </div>
                   </div>
 

@@ -42,6 +42,7 @@ export interface CookieMutationInput {
   expirationDate?: number;
   url?: string;
   storeId?: string;
+  partitionKey?: string;
 }
 
 export interface DomainSummary {
@@ -138,7 +139,7 @@ export interface SessionProfile {
 export interface NetworkEntry {
   id: string;
   timestamp: number;
-  kind: 'fetch' | 'xhr';
+  kind: 'fetch' | 'xhr' | 'beacon';
   method: string;
   url: string;
   status: number;
@@ -150,6 +151,9 @@ export interface NetworkEntry {
   responseBody: string | null;
   error?: string;
   mocked?: boolean;
+  opaque?: boolean;
+  aborted?: boolean;
+  credentials?: RequestCredentials;
 }
 
 export interface MockRule {
@@ -157,6 +161,7 @@ export interface MockRule {
   enabled: boolean;
   method: string; // 'ALL' | 'GET' | 'POST' | ...
   urlPattern: string; // substring or regex when isRegex=true
+  isRegex?: boolean;
   action: 'block' | 'mock';
   status: number;
   contentType: string;

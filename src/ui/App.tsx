@@ -2,6 +2,7 @@ import type { JSX } from 'preact';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { CopiAdapter } from '../adapters/types';
 import { sharedConsoleHook } from '../core/console-hook';
+import { getRegistrableDomain } from '../core/cookie-utils';
 import { scanForTokens } from '../core/decoders';
 import { exportEditThisCookieJson, exportSessionBundle } from '../core/formats';
 import { getDict } from '../core/i18n';
@@ -117,8 +118,9 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
 
       let effectiveDomain = overrideDomain ?? selectedDomain;
       if (!effectiveDomain) {
-        const matchCur = domList.find((d) => d.domain === contextInfo.domain || contextInfo.domain.endsWith(`.${d.domain}`));
-        effectiveDomain = adapter.capabilities.canCrossOriginCookies ? (matchCur ? matchCur.domain : domList[0]?.domain ?? '*') : contextInfo.domain;
+        effectiveDomain = adapter.capabilities.canCrossOriginCookies
+          ? (getRegistrableDomain(contextInfo.domain) || domList[0]?.domain || '*')
+          : contextInfo.domain;
         setSelectedDomain(effectiveDomain);
       }
 
