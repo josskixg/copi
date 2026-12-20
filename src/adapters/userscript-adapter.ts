@@ -1,4 +1,5 @@
 import { domainMatchesScope, mergeCookieLists } from '../core/cookie-utils';
+import { readTabClosedState, writeTabClosedState } from '../core/tab-state';
 import type { AdapterCapabilities, CookieItem, CookieMutationInput, DomainSummary, SameSiteMode } from '../types';
 import { WebAdapter } from './web-adapter';
 
@@ -14,6 +15,8 @@ interface GmCookieApi {
 declare const GM_cookie: GmCookieApi | undefined;
 declare const GM_getValue: ((key: string, defaultValue?: unknown) => unknown) | undefined;
 declare const GM_setValue: ((key: string, value: unknown) => void) | undefined;
+declare const GM_getTab: ((callback: (tab: Record<string, unknown>) => void) => void) | undefined;
+declare const GM_saveTab: ((tab: Record<string, unknown>) => void) | undefined;
 
 interface GmNamespace {
   getValue?: (key: string, defaultValue?: unknown) => Promise<unknown>;
@@ -229,5 +232,35 @@ export class UserscriptAdapter extends WebAdapter {
       }
     }
     return super.writeKv(key, value);
+  }
+
+  async getTabClosed(): Promise<boolean> {
+    if (typeof GM_getTab === 'function') {
+      const gmClosed = await new Promise<boolean>((resolve) => {
+        try {
+          GM_getTab((tab) => resolve(Boolean(tab && tab.copiClosed)));
+        } catch {
+          resolve(false);
+        }
+      });
+      if (gmClosed) return true;
+    }
+    return readTabClosedState();
+  }
+
+  async setTabClosed(closed: boolean): Promise<void> {
+    writeTabClosedState(closed);
+    if (typeof GM_getTab === 'function' && typeof GM_saveTab === 'function') {
+      try {
+        GM_getTab((tab) => {
+          const next = tab && typeof tab === 'object' ? { ...tab } : {};
+          if (closed) next.copiClosed = true;
+          else delete next.copiClosed;
+          GM_saveTab(next);
+        });
+      } catch {
+        // ignore GM tab errors
+      }
+    }
   }
 }

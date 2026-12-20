@@ -1,15 +1,17 @@
 import { UserscriptAdapter } from '../adapters/userscript-adapter';
+import { isTopWindow } from '../core/tab-state';
 import { type CopiController, mountCopi } from '../ui/mount';
 
 declare const GM_registerMenuCommand: ((caption: string, onClick: () => void) => void) | undefined;
 
 (function bootUserscript() {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (typeof window === 'undefined' || typeof document === 'undefined' || !isTopWindow()) return;
 
   let controller: CopiController | null = null;
   const adapter = new UserscriptAdapter();
 
   const ensureMounted = (openNow: boolean, activateHooks: boolean) => {
+    if (openNow) void adapter.setTabClosed(false);
     if (!controller) {
       controller = mountCopi({
         adapter,
@@ -50,13 +52,16 @@ declare const GM_registerMenuCommand: ((caption: string, onClick: () => void) =>
   );
 
   // In Via Browser Scripts (no GM_registerMenuCommand), show a lightweight collapsed FAB
-  // with hooks inactive until user opens or enables them.
+  // unless user already closed it in this tab (persisted across navigations in the same tab).
   if (!hasMenuCmd) {
-    const mountFab = () => ensureMounted(false, false);
+    const mountFab = async () => {
+      if (await adapter.getTabClosed()) return;
+      ensureMounted(false, false);
+    };
     if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', mountFab, { once: true });
+      document.addEventListener('DOMContentLoaded', () => { void mountFab(); }, { once: true });
     } else {
-      mountFab();
+      void mountFab();
     }
   }
 })();

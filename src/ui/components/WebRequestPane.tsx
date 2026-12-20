@@ -1,4 +1,4 @@
-import type { JSX } from 'preact';
+import { Fragment, type JSX } from 'preact';
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
 import type { CopiAdapter } from '../../adapters/types';
 import { parseSetCookieLine } from '../../core/formats';
@@ -40,6 +40,7 @@ export function WebRequestPane({
   const [allTabs, setAllTabs] = useState(true);
   const [localQuery, setLocalQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [wrTab, setWrTab] = useState<'headers' | 'cookies'>('headers');
   const [detailMode, setDetailMode] = useState<DetailPaneMode>(() => initialDetailMode());
 
   const load = useCallback(async () => {
@@ -239,96 +240,128 @@ export function WebRequestPane({
             onQuickCopy={selected ? () => onCopy(buildCurlFromRawRequest(selected), 'cURL with Cookie header copied') : undefined}
             quickCopyTitle="Copy cURL with raw Cookie header"
           />
-          <div class="copi-detail-content">
-            {selected ? (
-              <div>
-                <div class="copi-card">
-                  <div class="copi-card-title">
-                    <span>{selected.method} {selected.statusLine || selected.statusCode || 'PENDING'}</span>
-                    <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        class="copi-btn sm"
-                        onClick={() => onCopy(buildCurlFromRawRequest(selected), 'cURL with Cookie header copied')}
-                      >
-                        <CopyIcon /> cURL
+          <div class="copi-detail-content" style={selected ? { padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' } : undefined}>
+            {selected ? (() => {
+              const reqHeaders = Object.entries(selected.requestHeaders ?? {});
+              const resHeaders = Object.entries(selected.responseHeaders ?? {});
+              const cookiePairs = selected.cookieHeader
+                ? selected.cookieHeader.split(';').map((p) => p.trim()).filter(Boolean).map((p) => {
+                    const eq = p.indexOf('=');
+                    return eq > 0 ? [p.slice(0, eq).trim(), p.slice(eq + 1).trim()] as const : [p, ''] as const;
+                  })
+                : [];
+              const dotColor = selected.error || selected.statusCode >= 400 ? 'var(--md-error)' : selected.statusCode >= 300 ? 'var(--md-primary)' : 'var(--md-tertiary)';
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+                  <div class="copi-dt-bar" role="tablist" aria-label="Raw request inspector sections">
+                    <div class="copi-dt-tabs">
+                      <button type="button" role="tab" aria-selected={wrTab === 'headers'} class={`copi-dt-tab ${wrTab === 'headers' ? 'active' : ''}`} onClick={() => setWrTab('headers')}>
+                        Headers
                       </button>
-                      <button
-                        type="button"
-                        class="copi-btn sm"
-                        onClick={() => onCopy(buildFetchFromRawRequest(selected), 'fetch() snippet copied')}
-                      >
-                        <CopyIcon /> fetch
-                      </button>
-                      <button
-                        type="button"
-                        class="copi-btn sm"
-                        onClick={() => onCopy(buildPythonFromRawRequest(selected), 'Python requests snippet copied')}
-                      >
-                        <CopyIcon /> Python
+                      <button type="button" role="tab" aria-selected={wrTab === 'cookies'} class={`copi-dt-tab ${wrTab === 'cookies' ? 'active' : ''}`} onClick={() => setWrTab('cookies')}>
+                        Cookies {(cookiePairs.length + selected.setCookieLines.length) > 0 && <span class="copi-dt-count">{cookiePairs.length + selected.setCookieLines.length}</span>}
                       </button>
                     </div>
+                    <div class="copi-dt-actions">
+                      {selected.setCookieLines.length > 0 && (
+                        <button type="button" class="copi-btn primary sm" style={{ height: '26px', padding: '0 10px' }} onClick={() => void handleImportSetCookies(selected.setCookieLines, selected.url)}>
+                          Import Set-Cookie
+                        </button>
+                      )}
+                      <M3ActionMenu
+                        label="Copy"
+                        icon={<CopyIcon size={12} />}
+                        ariaLabel="Copy raw request options"
+                        items={[
+                          { id: 'url', label: 'Copy URL', onSelect: () => onCopy(selected.url, 'Request URL copied') },
+                          { id: 'curl', label: 'Copy as cURL', onSelect: () => onCopy(buildCurlFromRawRequest(selected), 'cURL with Cookie header copied') },
+                          { id: 'fetch', label: 'Copy as fetch()', onSelect: () => onCopy(buildFetchFromRawRequest(selected), 'fetch() snippet copied') },
+                          { id: 'py', label: 'Copy as Python', onSelect: () => onCopy(buildPythonFromRawRequest(selected), 'Python requests snippet copied') },
+                        ]}
+                      />
+                    </div>
                   </div>
-                  <div style={{ fontFamily: 'var(--md-mono)', fontSize: '11.5px', overflowWrap: 'anywhere' }}>{selected.url}</div>
-                  {selected.error && <div class="copi-diff-del" style={{ marginTop: '6px' }}>{selected.error}</div>}
+                  <div class="copi-dt-scroll">
+                    {selected.error && <div style={{ padding: '8px 12px 0' }}><div class="copi-diff-del">{selected.error}</div></div>}
+                    {wrTab === 'headers' && (
+                      <>
+                        <details class="copi-dt-section" open>
+                          <summary class="copi-dt-summary">
+                            <span>General</span>
+                            <span class="copi-dt-summary-actions">
+                              <button type="button" class="copi-dt-link-btn" onClick={(ev) => { ev.preventDefault(); ev.stopPropagation(); onCopy(selected.url, 'Request URL copied'); }}>Copy URL</button>
+                            </span>
+                          </summary>
+                          <div class="copi-dt-kv">
+                            <span class="copi-dt-k">Request URL</span><span class="copi-dt-v">{selected.url}</span>
+                            <span class="copi-dt-k">Request Method</span><span class="copi-dt-v">{selected.method}</span>
+                            <span class="copi-dt-k">Status Code</span><span class="copi-dt-v"><span class="copi-dt-status-dot" style={{ background: dotColor }} />{selected.statusLine || selected.statusCode || 'PENDING'}</span>
+                            <span class="copi-dt-k">Type</span><span class="copi-dt-v">{selected.type}</span>
+                            <span class="copi-dt-k">Duration</span><span class="copi-dt-v">{selected.durationMs} ms</span>
+                          </div>
+                        </details>
+                        <details class="copi-dt-section" open>
+                          <summary class="copi-dt-summary">
+                            <span>Response Headers ({resHeaders.length})</span>
+                            {resHeaders.length > 0 && (
+                              <span class="copi-dt-summary-actions">
+                                <button type="button" class="copi-dt-link-btn" onClick={(ev) => { ev.preventDefault(); ev.stopPropagation(); onCopy(resHeaders.map(([k, v]) => `${k}: ${v}`).join('\n'), 'Response headers copied'); }}>Copy</button>
+                              </span>
+                            )}
+                          </summary>
+                          {resHeaders.length > 0 ? (
+                            <div class="copi-dt-kv">{resHeaders.map(([k, v], i) => <Fragment key={`rh-${i}`}><span class="copi-dt-k">{k}</span><span class="copi-dt-v">{v}</span></Fragment>)}</div>
+                          ) : <div class="copi-dt-note">No response headers captured yet.</div>}
+                        </details>
+                        <details class="copi-dt-section" open>
+                          <summary class="copi-dt-summary">
+                            <span>Request Headers ({reqHeaders.length})</span>
+                            {reqHeaders.length > 0 && (
+                              <span class="copi-dt-summary-actions">
+                                <button type="button" class="copi-dt-link-btn" onClick={(ev) => { ev.preventDefault(); ev.stopPropagation(); onCopy(reqHeaders.map(([k, v]) => `${k}: ${v}`).join('\n'), 'Request headers copied'); }}>Copy</button>
+                              </span>
+                            )}
+                          </summary>
+                          {reqHeaders.length > 0 ? (
+                            <div class="copi-dt-kv">{reqHeaders.map(([k, v], i) => <Fragment key={`qh-${i}`}><span class="copi-dt-k">{k}</span><span class="copi-dt-v">{v}</span></Fragment>)}</div>
+                          ) : <div class="copi-dt-note">No request headers captured yet.</div>}
+                        </details>
+                      </>
+                    )}
+                    {wrTab === 'cookies' && (
+                      <>
+                        <details class="copi-dt-section" open>
+                          <summary class="copi-dt-summary">
+                            <span>Response Set-Cookie ({selected.setCookieLines.length})</span>
+                            {selected.setCookieLines.length > 0 && (
+                              <span class="copi-dt-summary-actions">
+                                <button type="button" class="copi-dt-link-btn" onClick={(ev) => { ev.preventDefault(); ev.stopPropagation(); onCopy(selected.setCookieLines.map((l) => `Set-Cookie: ${l}`).join('\n'), 'Set-Cookie headers copied'); }}>Copy</button>
+                              </span>
+                            )}
+                          </summary>
+                          {selected.setCookieLines.length > 0 ? (
+                            <div class="copi-dt-kv">{selected.setCookieLines.map((l, i) => <Fragment key={`sc-${i}`}><span class="copi-dt-k">Set-Cookie</span><span class="copi-dt-v">{l}</span></Fragment>)}</div>
+                          ) : <div class="copi-dt-note">No Set-Cookie headers on this response.</div>}
+                        </details>
+                        <details class="copi-dt-section" open>
+                          <summary class="copi-dt-summary">
+                            <span>Request Cookies ({cookiePairs.length})</span>
+                            {selected.cookieHeader && (
+                              <span class="copi-dt-summary-actions">
+                                <button type="button" class="copi-dt-link-btn" onClick={(ev) => { ev.preventDefault(); ev.stopPropagation(); onCopy(`Cookie: ${selected.cookieHeader}`, 'Cookie request header copied'); }}>Copy Header</button>
+                              </span>
+                            )}
+                          </summary>
+                          {cookiePairs.length > 0 ? (
+                            <div class="copi-dt-kv">{cookiePairs.map(([k, v], i) => <Fragment key={`ck-${i}`}><span class="copi-dt-k">{k}</span><span class="copi-dt-v">{v}</span></Fragment>)}</div>
+                          ) : <div class="copi-dt-note">No Cookie header sent with this request.</div>}
+                        </details>
+                      </>
+                    )}
+                  </div>
                 </div>
-
-                {selected.setCookieLines.length > 0 && (
-                  <div class="copi-card">
-                    <div class="copi-card-title">
-                      <span>Set-Cookie Response Headers ({selected.setCookieLines.length})</span>
-                      <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          class="copi-btn sm"
-                          onClick={() => onCopy(selected.setCookieLines.map((l) => `Set-Cookie: ${l}`).join('\n'), 'Set-Cookie headers copied')}
-                        >
-                          <CopyIcon /> Copy
-                        </button>
-                        <button
-                          type="button"
-                          class="copi-btn primary sm"
-                          onClick={() => void handleImportSetCookies(selected.setCookieLines, selected.url)}
-                        >
-                          Import to Cookies
-                        </button>
-                      </div>
-                    </div>
-                    <pre class="copi-pre">{selected.setCookieLines.map((l) => `Set-Cookie: ${l}`).join('\n')}</pre>
-                  </div>
-                )}
-
-                {selected.cookieHeader && (
-                  <div class="copi-card">
-                    <div class="copi-card-title">
-                      <span>Cookie Request Header</span>
-                      <button
-                        type="button"
-                        class="copi-btn sm"
-                        onClick={() => onCopy(`Cookie: ${selected.cookieHeader}`, 'Cookie request header copied')}
-                      >
-                        <CopyIcon /> Copy
-                      </button>
-                    </div>
-                    <pre class="copi-pre">{selected.cookieHeader}</pre>
-                  </div>
-                )}
-
-                {Object.keys(selected.requestHeaders).length > 0 && (
-                  <div class="copi-card">
-                    <div class="copi-card-title"><span>All Request Headers</span></div>
-                    <pre class="copi-pre">{JSON.stringify(selected.requestHeaders, null, 2)}</pre>
-                  </div>
-                )}
-
-                {Object.keys(selected.responseHeaders).length > 0 && (
-                  <div class="copi-card">
-                    <div class="copi-card-title"><span>All Response Headers</span></div>
-                    <pre class="copi-pre">{JSON.stringify(selected.responseHeaders, null, 2)}</pre>
-                  </div>
-                )}
-              </div>
-            ) : (
+              );
+            })() : (
               <div class="copi-empty">Select a request to inspect raw Cookie / Set-Cookie headers.</div>
             )}
           </div>

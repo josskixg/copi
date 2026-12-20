@@ -32,12 +32,47 @@ export function buildPagesHtml(opts: PagesTemplateOptions): string {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Copi (Cookie Pookie) v${version}: Universal Cookie, Storage &amp; DevTools</title>
-  <meta name="description" content="Inspeksi cookie HttpOnly lintas domain, Copy All localStorage/sessionStorage/cookies, IndexedDB, live watcher, JWT workbench, session vault AES-256-GCM, HAR/cURL replay, dan diagnostic report dalam satu codebase." />
+  <meta name="description" content="Free open-source cookie manager and lightweight DevTools for Chrome, Firefox, Via Browser Android, Tampermonkey, and Bookmarklet. Inspect HttpOnly cookies, multi-format Copy All, storage, IndexedDB, live watcher, JWT workbench, AES-256-GCM session vault, and network replay." />
+  <meta name="keywords" content="cookie manager, cookie editor, httponly cookie viewer, via browser userscript, tampermonkey cookie, localstorage manager, jwt decoder, session vault, chrome extension mv3, firefox extension, eruda alternative, copi, cookie pookie" />
+  <meta name="author" content="josskixg" />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="${pagesBaseUrl}/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Copi (Cookie Pookie)" />
+  <meta property="og:url" content="${pagesBaseUrl}/" />
+  <meta property="og:locale" content="id_ID" />
+  <meta property="og:locale:alternate" content="en_US" />
   <meta property="og:title" content="Copi (Cookie Pookie) v${version}: Universal Cookie, Storage &amp; DevTools" />
   <meta property="og:description" content="Universal Cookie, Storage, IndexedDB, Live Watcher, JWT Workbench &amp; AES-256-GCM Session Vault for MV3 Extensions, Via Browser, Userscript &amp; Bookmarklet." />
   <meta property="og:image" content="${pagesBaseUrl}/social-preview.png" />
+  <meta property="og:image:width" content="1280" />
+  <meta property="og:image:height" content="640" />
+  <meta property="og:image:alt" content="Copi (Cookie Pookie) universal cookie and storage DevTools preview" />
   <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Copi (Cookie Pookie) v${version}: Universal Cookie &amp; Storage DevTools" />
+  <meta name="twitter:description" content="Open-source cookie manager, HttpOnly webRequest viewer, multi-format Copy All, JWT workbench, and session vault for desktop and Android." />
   <meta name="twitter:image" content="${pagesBaseUrl}/social-preview.png" />
+  <meta name="twitter:image:alt" content="Copi (Cookie Pookie) preview banner" />
+  <script type="application/ld+json">
+    ${JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'SoftwareApplication',
+      name: 'Copi (Cookie Pookie)',
+      alternateName: 'Cookie Pookie',
+      softwareVersion: version,
+      applicationCategory: 'DeveloperApplication',
+      operatingSystem: 'Windows, macOS, Linux, Android',
+      browserRequirements: 'Chromium, Firefox, Via Browser',
+      description: 'Open-source universal cookie manager, HttpOnly inspector, storage/IndexedDB editor, JWT workbench, AES-256-GCM session vault, and lightweight DevTools.',
+      url: `${pagesBaseUrl}/`,
+      codeRepository: repoUrl,
+      downloadUrl: releasesLatestUrl,
+      image: `${pagesBaseUrl}/social-preview.png`,
+      license: 'https://opensource.org/licenses/MIT',
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      author: { '@type': 'Person', name: 'josskixg', url: 'https://github.com/josskixg' },
+    })}
+  </script>
   <link rel="icon" href="./favicon.ico" sizes="48x48" />
   <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   <link rel="icon" href="./favicon-32.png" sizes="32x32" type="image/png" />

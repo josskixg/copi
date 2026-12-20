@@ -1,4 +1,4 @@
-export const COPI_VERSION = '2.2.2';
+export const COPI_VERSION = '2.3.4';
 export const COPI_TAG = `v${COPI_VERSION}`;
 export const COPI_SCHEMA_VERSION = 1 as const;
 export const HAR_SPEC_VERSION = '1.2' as const;

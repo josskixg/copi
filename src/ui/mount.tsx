@@ -3,6 +3,7 @@ import type { CopiAdapter } from '../adapters/types';
 import { sharedConsoleHook } from '../core/console-hook';
 import { sharedNetworkHook } from '../core/network';
 import { sharedWatcher } from '../core/watcher';
+import { isTopWindow } from '../core/tab-state';
 import { COPI_VERSION } from '../version';
 import { App } from './App';
 import { COPI_STYLES } from './styles';
@@ -26,6 +27,13 @@ export interface CopiController {
 let activeController: CopiController | null = null;
 
 export function mountCopi(options: MountOptions): CopiController {
+  if (options.displayMode === 'overlay' && !isTopWindow()) {
+    return {
+      host: document.createElement('div'),
+      toggle: () => {},
+      destroy: () => {},
+    };
+  }
   if (activeController && options.displayMode === 'overlay') {
     activeController.toggle();
     return activeController;

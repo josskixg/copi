@@ -1,6 +1,7 @@
 import { WebAdapter } from '../adapters/web-adapter';
 import { sharedConsoleHook } from '../core/console-hook';
 import { sharedNetworkHook } from '../core/network';
+import { isTopWindow } from '../core/tab-state';
 import { sharedWatcher } from '../core/watcher';
 import { type CopiController, mountCopi } from '../ui/mount';
 import { COPI_VERSION } from '../version';
@@ -26,7 +27,7 @@ declare global {
 }
 
 (function bootStandalone() {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (typeof window === 'undefined' || typeof document === 'undefined' || !isTopWindow()) return;
 
   if (window.__COPI__ && typeof window.__COPI__.toggle === 'function') {
     window.__COPI__.toggle();

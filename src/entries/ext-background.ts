@@ -1,6 +1,7 @@
 import { domainMatchesScope, mergeCookieLists, stripLeadingDot } from '../core/cookie-utils';
 import { DEFAULT_SNIPPETS } from '../core/page-utils';
 import { fetchLatestReleaseInfo, UPDATE_CHECK_TTL_MS } from '../core/update-check';
+import { initClosedTabsFromSession, isExtensionTabClosed, setExtensionTabClosed } from '../core/tab-state';
 import { clearWebRequests, getWebRequests, installWebRequestCapture, setWebRequestPaused } from './ext-webrequest';
 import type {
   CookieItem,
@@ -23,6 +24,7 @@ const STORAGE_KEYS = {
 } as const;
 
 installWebRequestCapture();
+void initClosedTabsFromSession();
 
 const restoringCookies = new Set<string>();
 
@@ -170,10 +172,9 @@ chrome.tabs.onActivated.addListener((info) => {
   updateActionBadge(info.tabId);
 });
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-  if (changeInfo.status === 'complete' || changeInfo.url) {
-    updateActionBadge(tabId);
-  }
+  if (changeInfo.status === 'complete' || changeInfo.url) updateActionBadge(tabId);
 });
+chrome.tabs.onRemoved.addListener((tabId) => setExtensionTabClosed(tabId, false));
 
 // Enforce Cookie Freeze rules at the browser level (including HttpOnly / Set-Cookie!)
 // and broadcast live cookie mutations to extension overlays/dashboards.
@@ -444,6 +445,13 @@ async function handleRpc(
 
     case 'COPI_SET_WEBREQUEST_PAUSED':
       return setWebRequestPaused(Boolean(payload.paused));
+
+    case 'COPI_GET_TAB_CLOSED':
+      return isExtensionTabClosed(sender?.tab?.id);
+
+    case 'COPI_SET_TAB_CLOSED':
+      setExtensionTabClosed(sender?.tab?.id, Boolean(payload.closed));
+      return true;
 
     case 'COPI_CHECK_UPDATE': {
       const force = Boolean(payload.force);

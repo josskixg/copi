@@ -42,6 +42,7 @@ export class CopiNetworkHook {
   private wsFrames: WebSocketFrame[] = [];
   private mockRules: MockRule[] = [];
   private listeners = new Set<Listener>();
+  private clearGen = 0;
 
   private origFetch: typeof window.fetch | null = null;
   private origXhrOpen: typeof XMLHttpRequest.prototype.open | null = null;
@@ -78,6 +79,7 @@ export class CopiNetworkHook {
   }
 
   clear(): void {
+    this.clearGen++;
     this.entries = [];
     this.emit();
   }
@@ -156,6 +158,19 @@ export class CopiNetworkHook {
   private record(entry: NetworkEntry): void {
     if (this.paused && !entry.mocked) return;
     this.entries = [entry, ...this.entries].slice(0, MAX_NETWORK_ENTRIES);
+    this.emit();
+  }
+
+  private upsert(entry: NetworkEntry): void {
+    if (this.paused && !entry.mocked) return;
+    const idx = this.entries.findIndex((item) => item.id === entry.id);
+    if (idx >= 0) {
+      const next = [...this.entries];
+      next[idx] = entry;
+      this.entries = next;
+    } else {
+      this.entries = [entry, ...this.entries].slice(0, MAX_NETWORK_ENTRIES);
+    }
     this.emit();
   }
 
@@ -330,14 +345,13 @@ export class CopiNetworkHook {
             credentials,
           };
 
+          // Emit immediately so General/URL/Headers/Payload appear even if body is slow or streaming
+          const gen = self.clearGen;
+          self.upsert(baseEntry);
           if (skipMsg === '' && !res.bodyUsed) {
-            const cloned = res.clone();
-            cloned
-              .text()
-              .then((text) => self.record({ ...baseEntry, responseBody: truncateBody(text) }))
-              .catch(() => self.record({ ...baseEntry, responseBody: '[Unreadable response body]' }));
-          } else {
-            self.record(baseEntry);
+            res.clone().text()
+              .then((text) => { if (gen === self.clearGen) self.upsert({ ...baseEntry, responseBody: truncateBody(text) }); })
+              .catch(() => { if (gen === self.clearGen) self.upsert({ ...baseEntry, responseBody: '[Unreadable response body]' }); });
           }
         } catch {
           // Never fail or alter the resolved Response
@@ -381,7 +395,10 @@ export class CopiNetworkHook {
 
       XMLHttpRequest.prototype.setRequestHeader = function (name: string, value: string) {
         const meta = metaMap.get(this);
-        if (meta) meta.headers[name] = value;
+        if (meta) {
+          const prev = meta.headers[name];
+          meta.headers[name] = prev ? `${prev}, ${value}` : String(value);
+        }
         return origSetHeader.call(this, name, value);
       };
 
@@ -407,6 +424,13 @@ export class CopiNetworkHook {
               try {
                 if (!this.responseType || this.responseType === 'text') {
                   resBody = truncateBody(this.responseText);
+                } else if (this.responseType === 'json') {
+                  resBody = this.response === null || this.response === undefined
+                    ? null
+                    : truncateBody(JSON.stringify(this.response, null, 2));
+                } else if (this.responseType === 'document') {
+                  const xml = this.response?.documentElement?.outerHTML;
+                  resBody = xml ? truncateBody(xml) : '[document response]';
                 } else {
                   resBody = `[${this.responseType} response]`;
                 }

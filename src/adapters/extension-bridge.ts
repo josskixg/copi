@@ -275,4 +275,14 @@ export class ExtensionBridgeAdapter implements CopiAdapter {
   async checkForUpdate(force = false): Promise<UpdateCheckResult> {
     return sendBg<UpdateCheckResult>('COPI_CHECK_UPDATE', { force });
   }
+
+  async getTabClosed(): Promise<boolean> {
+    if (!this.isPageOverlay) return false;
+    return sendBg<boolean>('COPI_GET_TAB_CLOSED').catch(() => false);
+  }
+
+  async setTabClosed(closed: boolean): Promise<void> {
+    if (!this.isPageOverlay) return;
+    await sendBg('COPI_SET_TAB_CLOSED', { closed }).catch(() => {});
+  }
 }

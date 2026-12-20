@@ -37,6 +37,8 @@ jobs:
         run: |
           mkdir -p _site
           cp dist/bookmarklet/bookmarklet.html _site/index.html
+          cp dist/bookmarklet/robots.txt _site/robots.txt
+          cp dist/bookmarklet/sitemap.xml _site/sitemap.xml
           cp dist/standalone/copi.min.js _site/copi.min.js
           cp dist/userscript/copi.user.js _site/copi.user.js
           cp dist/userscript/copi.via.user.js _site/copi.via.user.js

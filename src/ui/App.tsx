@@ -8,6 +8,7 @@ import { exportEditThisCookieJson, exportSessionBundle } from '../core/formats';
 import { getDict } from '../core/i18n';
 import { sharedNetworkHook } from '../core/network';
 import { runSnippetCode } from '../core/page-utils';
+import { readTabClosedState, writeTabClosedState } from '../core/tab-state';
 import { sharedWatcher } from '../core/watcher';
 import type {
   AppLocale, ConsoleEntry, CookieItem, CopiSettings, DomainSummary, FreezeRule,
@@ -38,7 +39,7 @@ interface ToastState { message: string; undo?: { label: string; run: () => Promi
 
 export function App({ adapter, displayMode, initialOpen = true, isPopup = false }: AppProps): JSX.Element {
   const [open, setOpen] = useState(displayMode === 'full' ? true : initialOpen);
-  const [fabHidden, setFabHidden] = useState(() => displayMode === 'overlay' && !initialOpen && readCachedFabHidden());
+  const [fabHidden, setFabHidden] = useState(() => displayMode === 'overlay' && !initialOpen && (readTabClosedState() || readCachedFabHidden()));
   const [fabHiddenDomains, setFabHiddenDomains] = useState<string[]>([]);
   const [hiddenForPicker, setHiddenForPicker] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => readCachedTheme());
@@ -170,6 +171,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
       if (Array.isArray(s.mockRules) && s.mockRules.length > 0) sharedNetworkHook.setMockRules(s.mockRules);
       if (displayMode === 'overlay' && !initialOpen && isDomainInList(s.fabHiddenDomains, typeof location !== 'undefined' ? location.hostname : '')) setFabHidden(true);
     }).catch(() => {});
+    if (displayMode === 'overlay' && !initialOpen) adapter.getTabClosed?.().then((closed) => { if (closed) setFabHidden(true); }).catch(() => {});
     refreshData(undefined, undefined, true);
     adapter.checkForUpdate?.(false).then((info) => { if (info) setUpdateInfo(info); }).catch(() => {});
   }, []);
@@ -203,7 +205,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.altKey && e.shiftKey && e.code === 'KeyC' && displayMode === 'overlay') {
-        e.preventDefault(); setFabHidden(false); setOpen((v) => !v); return;
+        e.preventDefault(); setFabHidden(false); writeTabClosedState(false); void adapter.setTabClosed?.(false); setOpen((v) => !v); return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && open) { e.preventDefault(); setCmdOpen((v) => !v); }
     };
@@ -214,7 +216,7 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
   useEffect(() => {
     const onToggle = () => {
       if (displayMode !== 'overlay') return;
-      setFabHidden(false);
+      setFabHidden(false); writeTabClosedState(false); void adapter.setTabClosed?.(false);
       setOpen((v) => { if (!v) refreshData(); return !v; });
     };
     window.addEventListener('copi:toggle-panel', onToggle);
@@ -261,9 +263,9 @@ export function App({ adapter, displayMode, initialOpen = true, isPopup = false 
   const changeDock = (next: DockMode) => { setDock(next); void persistSettings({ dock: next }); };
   const changeTab = (next: CopiTabId) => { setActiveTab(next); void persistSettings({ activeTab: next }); };
   const hideFabTemporarily = () => {
-    setOpen(false); setFabHidden(true);
-    const how = adapter.capabilities.runtime === 'userscript' ? 'Reload, 3-finger tap, or Alt+Shift+C' : 'Reload or Alt+Shift+C';
-    notify(`Floating icon closed. ${how} to reopen.`, { label: dict.undo, run: async () => setFabHidden(false) });
+    setOpen(false); setFabHidden(true); writeTabClosedState(true); void adapter.setTabClosed?.(true);
+    const how = adapter.capabilities.runtime === 'userscript' ? '3-finger tap / Alt+Shift+C / new tab' : 'Alt+Shift+C / new tab';
+    notify(`Closed for this tab. Reopen via ${how}.`, { label: dict.undo, run: async () => { setFabHidden(false); writeTabClosedState(false); await adapter.setTabClosed?.(false); } });
   };
   const toggleSheetExpand = () => setSheetHeightVh((h) => {
     const next = h >= 86 ? 48 : 95; void persistSettings({ sheetHeightVh: next }); return next;

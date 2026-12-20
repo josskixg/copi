@@ -80,4 +80,6 @@ export interface CopiAdapter {
   clearWebRequests?: (tabId?: number) => Promise<void>;
   setWebRequestPaused?: (paused: boolean) => Promise<boolean>;
   checkForUpdate?: (force?: boolean) => Promise<UpdateCheckResult>;
+  getTabClosed?: () => Promise<boolean>;
+  setTabClosed?: (closed: boolean) => Promise<void>;
 }

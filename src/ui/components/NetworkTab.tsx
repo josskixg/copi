@@ -3,14 +3,14 @@ import { useMemo, useState } from 'preact/hooks';
 import type { CopiAdapter } from '../../adapters/types';
 import { parseCurlCommand } from '../../core/formats';
 import type { I18nDict } from '../../core/i18n';
-import { buildCurlFromNetwork, buildFetchFromNetwork, buildHarLog, buildPythonFromNetwork, sharedNetworkHook } from '../../core/network';
+import { buildCurlFromNetwork, buildHarLog, sharedNetworkHook } from '../../core/network';
 import { downloadTextFile } from '../../core/page-utils';
 import type { MockRule, NetworkEntry, WebSocketFrame } from '../../types';
 import { CopyIcon, DotIcon, RefreshIcon, TrashIcon } from '../icons';
 import { DetailBar, type DetailPaneMode, initialDetailMode } from './DetailBar';
 import { M3ActionMenu, M3Select } from './M3Menu';
+import { NetworkDetailCards } from './NetworkDetailCards';
 import { NetworkMocksPane } from './NetworkMocksPane';
-import { ValueInspector } from './ValueInspector';
 import { WebRequestPane } from './WebRequestPane';
 
 interface NetworkTabProps {
@@ -277,9 +277,9 @@ export function NetworkTab({
               onQuickCopy={selected ? () => onCopy(buildCurlFromNetwork(selected), 'cURL copied') : undefined}
               quickCopyTitle="Copy as cURL"
             />
-            <div class="copi-detail-content">
+            <div class="copi-detail-content" style={selected && !editReq && !showCurlBox ? { padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' } : undefined}>
               {showCurlBox && (
-                <div class="copi-card" style={{ marginBottom: '10px' }}>
+                <div class="copi-card" style={{ margin: '10px 12px 0' }}>
                   <div class="copi-card-title">
                     <span>Import cURL into Edit &amp; Replay</span>
                     <button type="button" class="copi-btn sm" onClick={() => setShowCurlBox(false)}>Close</button>
@@ -331,81 +331,19 @@ export function NetworkTab({
                   </div>
                 </div>
               ) : selected ? (
-                <div>
-                  <div class="copi-card">
-                    <div class="copi-card-title">
-                      <span>{selected.method} · HTTP {selected.status}</span>
-                      <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
-                        {canHookPage && (
-                          <>
-                            <button type="button" class="copi-btn primary sm" disabled={replaying} onClick={() => handleReplay(selected)}>
-                              <RefreshIcon /> {dict.replay}
-                            </button>
-                            <button
-                              type="button" class="copi-btn sm"
-                              onClick={() => setEditReq({
-                                method: selected.method, url: selected.url,
-                                headersJson: JSON.stringify(selected.requestHeaders, null, 2),
-                                body: selected.requestBody ?? '',
-                              })}
-                            >
-                              {dict.editReplay}
-                            </button>
-                          </>
-                        )}
-                        <button type="button" class="copi-btn sm" onClick={() => onCopy(buildCurlFromNetwork(selected), 'cURL copied')}>
-                          <CopyIcon /> cURL
-                        </button>
-                        <button type="button" class="copi-btn sm" onClick={() => onCopy(buildFetchFromNetwork(selected), 'fetch() copied')}>
-                          <CopyIcon /> fetch
-                        </button>
-                        <button type="button" class="copi-btn sm" onClick={() => onCopy(buildPythonFromNetwork(selected), 'Python requests copied')}>
-                          <CopyIcon /> Py
-                        </button>
-                        {selected.responseBody && (
-                          <button type="button" class="copi-btn sm" onClick={() => onCopy(selected.responseBody!, 'Response body copied')}>
-                            <CopyIcon /> Resp
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <div style={{ fontFamily: 'var(--md-mono)', fontSize: '11.5px', overflowWrap: 'anywhere' }}>
-                      {selected.url}
-                    </div>
-                    {selected.opaque && (
-                      <div class="copi-notice" style={{ marginTop: '6px', borderRadius: '8px' }}>
-                        Opaque no-cors response: browser hides status code &amp; body across origins (request still succeeded at transport level).
-                      </div>
-                    )}
-                    {selected.aborted && (
-                      <div class="copi-notice" style={{ marginTop: '6px', borderRadius: '8px' }}>
-                        Request aborted by page script / AbortController (normal during fast navigation or search typing).
-                      </div>
-                    )}
-                    {selected.error && <div class="copi-diff-del" style={{ marginTop: '6px' }}>{selected.error}</div>}
-                    {selected.status === 0 && !selected.error && !selected.opaque && !selected.aborted && (
-                      <div class="copi-diff-del" style={{ marginTop: '6px' }}>
-                        Status 0: blocked by browser/adblock, CORS rejected, or offline.
-                      </div>
-                    )}
-                  </div>
-
-                  {Object.keys(selected.requestHeaders).length > 0 && (
-                    <div class="copi-card">
-                      <div class="copi-card-title"><span>Request Headers</span></div>
-                      <pre class="copi-pre">{JSON.stringify(selected.requestHeaders, null, 2)}</pre>
-                    </div>
-                  )}
-
-                  {selected.requestBody && (
-                    <div class="copi-card">
-                      <div class="copi-card-title"><span>Request Body</span></div>
-                      <pre class="copi-pre">{selected.requestBody}</pre>
-                    </div>
-                  )}
-
-                  {selected.responseBody && <ValueInspector value={selected.responseBody} onCopy={onCopy} />}
-                </div>
+                <NetworkDetailCards
+                  selected={selected}
+                  canHookPage={canHookPage}
+                  replaying={replaying}
+                  onReplay={handleReplay}
+                  onEditReplay={(entry) => setEditReq({
+                    method: entry.method,
+                    url: entry.url,
+                    headersJson: JSON.stringify(entry.requestHeaders, null, 2),
+                    body: entry.requestBody ?? '',
+                  })}
+                  onCopy={onCopy}
+                />
               ) : (
                 <div class="copi-empty">{dict.networkSelect}</div>
               )}

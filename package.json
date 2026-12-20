@@ -1,6 +1,6 @@
 {
   "name": "copi-cookie-pookie",
-  "version": "2.2.2",
+  "version": "2.3.4",
   "description": "Copi (Cookie Pookie): Universal Cookie, Storage, Session Vault & Lightweight DevTools for Browser Extension (MV3), Userscript (Via/Tampermonkey), Standalone JS, and Bookmarklet.",
   "private": true,
   "type": "module",

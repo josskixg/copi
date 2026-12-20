@@ -1,18 +1,22 @@
 import { ExtensionBridgeAdapter } from '../adapters/extension-bridge';
 import { WebAdapter } from '../adapters/web-adapter';
+import { isTopWindow } from '../core/tab-state';
 import { sharedWatcher } from '../core/watcher';
 import type { WatcherEvent } from '../types';
 import { type CopiController, mountCopi } from '../ui/mount';
 
 const FLAG = '__COPI_CONTENT_INITIALIZED__';
 
-if (!(window as unknown as Record<string, unknown>)[FLAG]) {
+if (isTopWindow() && !(window as unknown as Record<string, unknown>)[FLAG]) {
   (window as unknown as Record<string, unknown>)[FLAG] = true;
 
   const localWeb = new WebAdapter();
   let controller: CopiController | null = null;
 
   const toggleOverlay = () => {
+    chrome.runtime.sendMessage({ type: 'COPI_SET_TAB_CLOSED', payload: { closed: false } }, () => {
+      void chrome.runtime.lastError;
+    });
     if (!controller) {
       const adapter = new ExtensionBridgeAdapter(true);
       controller = mountCopi({
@@ -34,13 +38,17 @@ if (!(window as unknown as Record<string, unknown>)[FLAG]) {
     }
   });
 
-  // Auto-attach overlay if current hostname is in autoAttachDomains
-  chrome.runtime.sendMessage({ type: 'COPI_GET_SETTINGS' }, (res) => {
-    const domains: string[] = res?.data?.autoAttachDomains ?? [];
-    const host = location.hostname.toLowerCase();
-    if (domains.some((d) => host === d.toLowerCase() || host.endsWith(`.${d.toLowerCase()}`))) {
-      toggleOverlay();
-    }
+  // Auto-attach overlay if current hostname is in autoAttachDomains (unless closed in this tab)
+  chrome.runtime.sendMessage({ type: 'COPI_GET_TAB_CLOSED' }, (closedRes) => {
+    if (chrome.runtime.lastError || closedRes?.data === true) return;
+    chrome.runtime.sendMessage({ type: 'COPI_GET_SETTINGS' }, (res) => {
+      if (chrome.runtime.lastError) return;
+      const domains: string[] = res?.data?.autoAttachDomains ?? [];
+      const host = location.hostname.toLowerCase();
+      if (domains.some((d) => host === d.toLowerCase() || host.endsWith(`.${d.toLowerCase()}`))) {
+        toggleOverlay();
+      }
+    });
   });
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {

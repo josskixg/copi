@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Copi (Cookie Pookie)",
-  "version": "2.2.2",
+  "version": "2.3.4",
   "description": "God-Mode Cookie, Storage, IndexedDB, Live Watcher, JWT Decoder & Session Vault for Desktop and Mobile.",
   "permissions": [
     "cookies",
@@ -42,6 +42,7 @@
       "js": [
         "content.js"
       ],
+      "all_frames": false,
       "run_at": "document_idle"
     }
   ],

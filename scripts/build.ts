@@ -32,9 +32,12 @@ const USERSCRIPT_HEADER = `// ==UserScript==
 // @run-at       document-end
 // @match        https://*/*
 // @match        http://*/*
+// @noframes
 // @grant        GM_cookie
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_getTab
+// @grant        GM_saveTab
 // @grant        GM_registerMenuCommand
 // @downloadURL  ${USERSCRIPT_DOWNLOAD_URL}
 // @updateURL    ${USERSCRIPT_DOWNLOAD_URL}
@@ -51,6 +54,7 @@ const VIA_USERSCRIPT_HEADER = `// ==UserScript==
 // @run-at       document-end
 // @match        https://*/*
 // @match        http://*/*
+// @noframes
 // @grant        none
 // ==/UserScript==
 
@@ -58,6 +62,7 @@ const VIA_USERSCRIPT_HEADER = `// ==UserScript==
 
 const VIA_LOADER_USERSCRIPT = `${VIA_USERSCRIPT_HEADER}(function() {
   'use strict';
+  try { if (window.top !== window.self) return; } catch (e) { return; }
   if (window.__COPI__ && typeof window.__COPI__.toggle === 'function') return;
   var s = document.createElement('script');
   s.src = '${DEFAULT_STANDALONE_URL}?v=${VERSION}&t=' + Math.floor(Date.now() / 300000);
@@ -146,6 +151,13 @@ export async function runBuild() {
   writeFileSync(join(bookmarkletDir, 'loader.txt'), defaultLoader, 'utf8');
   writeFileSync(join(bookmarkletDir, 'inline.txt'), `javascript:${encodeURIComponent(standaloneCode)}`, 'utf8');
   writeFileSync(join(bookmarkletDir, 'bookmarklet.html'), buildBookmarkletPage(standaloneCode), 'utf8');
+  writeFileSync(join(bookmarkletDir, 'robots.txt'), `User-agent: *\nAllow: /\nSitemap: ${PAGES_BASE_URL}/sitemap.xml\n`, 'utf8');
+  const today = new Date().toISOString().slice(0, 10);
+  writeFileSync(
+    join(bookmarkletDir, 'sitemap.xml'),
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${PAGES_BASE_URL}/</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>1.0</priority>\n  </url>\n</urlset>\n`,
+    'utf8',
+  );
   const webIconsDir = join(ROOT, 'brand/logo/web-icons');
   for (const iconFile of [
     'favicon.ico',
